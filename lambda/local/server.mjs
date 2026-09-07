@@ -52,9 +52,8 @@ const server = createServer(async (req, res) => {
   }
   // Liveness probe: process is up and accepting connections. Intentionally
   // dependency-free (does NOT touch Neo4j) — this answers "is the API process
-  // alive?", not "is the whole stack ready?". Kept in the local wrapper only;
-  // the production handler stays behind the Cognito authorizer. For a readiness
-  // check that pings Neo4j, add a separate /ready route.
+  // alive?", not "is the whole stack ready?". For a readiness check that pings
+  // Neo4j, add a separate /ready route.
   if (req.method === 'GET' && req.url.split('?')[0] === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
     return res.end(JSON.stringify({ ok: true, service: 'carto-local-api', ts: new Date().toISOString() }));

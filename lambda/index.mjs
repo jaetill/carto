@@ -14,7 +14,6 @@
 // Note: ES module (.mjs) — use import/export, not require()
 
 import { Sentry } from './lib/sentry.mjs';
-import { handler as feedbackHandler } from './feedback.mjs';
 import { storeGet, storePut } from './store.mjs';
 import { getTopology, getAttackPaths, addAttackPath, removeAttackPath } from './graph.mjs';
 import { afterDataSave, afterSnapshotSave, afterImportSave, syncEngagementFull } from './sync.mjs';
@@ -48,11 +47,6 @@ async function graphSync(label, fn) {
 export const handler = Sentry.wrapHandler(async (event, context) => {
   const method = event.httpMethod;
   const path = event.path;
-
-  // Feedback has its own handler and rate limit.
-  if (path === '/feedback') {
-    return feedbackHandler(event, context);
-  }
 
   try {
     // ── Engagements ──────────────────────────────────────

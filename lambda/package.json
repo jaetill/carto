@@ -4,7 +4,6 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@octokit/rest": "^21.0.0",
     "@sentry/aws-serverless": "^9.0.0",
     "neo4j-driver": "^5.28.1"
   }

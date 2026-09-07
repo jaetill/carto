@@ -6,18 +6,21 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
+// Two builds (see ADR-0002):
+//   • default            → server-backed app (HTTP adapter → local carto API)
+//   • --mode standalone  → offline single-file build (localStorage adapter)
 export default defineConfig(({ mode }) => {
-  const isLocal = mode === 'standalone';
+  const isStandalone = mode === 'standalone';
 
   return {
     plugins: [
       tailwindcss(),
-      ...(isLocal ? [viteSingleFile()] : []),
+      ...(isStandalone ? [viteSingleFile()] : []),
     ],
 
-    base: isLocal ? './' : '/',
+    base: isStandalone ? './' : '/',
 
-    define: isLocal
+    define: isStandalone
       ? { 'import.meta.env.VITE_LOCAL_MODE': 'true' }
       : {},
 
@@ -25,24 +28,21 @@ export default defineConfig(({ mode }) => {
       alias: [
         {
           // @carto/api is the switchable storage adapter.
-          // standalone: localStorage; cloud: API Gateway with Cognito JWT
+          // standalone: localStorage; default: local carto API over HTTP
           find: '@carto/api',
-          replacement: isLocal
+          replacement: isStandalone
             ? resolve(__dirname, 'src/js/data/adapters/local.js')
-            : resolve(__dirname, 'src/js/data/adapters/cloud.js'),
+            : resolve(__dirname, 'src/js/data/adapters/http.js'),
         },
       ],
     },
 
     build: {
-      outDir: isLocal ? 'dist-local' : 'dist',
+      outDir: isStandalone ? 'dist-local' : 'dist',
       rollupOptions: {
-        input: isLocal
+        input: isStandalone
           ? resolve(__dirname, 'index.local.html')
-          : {
-              main:     resolve(__dirname, 'index.html'),
-              callback: resolve(__dirname, 'callback.html'),
-            },
+          : resolve(__dirname, 'index.html'),
       },
     },
   };
