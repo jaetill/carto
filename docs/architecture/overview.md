@@ -1,31 +1,30 @@
 # Architecture
 
-Carto is a Cognito-authed pen-test engagement manager. Frontend → API Gateway → Lambda → Neo4j + S3.
+Carto is a single-user, local pen-test engagement manager (see [ADR-0002](../adr/0002-local-only-remove-aws-cognito.md)). Browser → local HTTP API → Neo4j + local JSON store. No cloud, no auth.
 
 ## Components
 
 ```mermaid
 graph LR
-  Browser[Browser] -->|Cognito Hosted UI| HostedUI[just.jaetill.com]
-  Browser -->|API calls + JWT| APIGW[API Gateway]
-  APIGW --> CartoApi[Lambda cartoApi - ES modules]
-  CartoApi --> Neo4j[(Neo4j graph DB)]
-  CartoApi --> S3[S3 jaetill-carto - JSON]
+  Browser[Browser] -->|HTTP| API[Local API server - lambda/local/server.mjs]
+  API --> Handler[Request handler - lambda/index.mjs, ES modules]
+  Handler --> Neo4j[(Neo4j graph DB - Docker)]
+  Handler --> Store[Local JSON store - CARTO_DATA_DIR]
 ```
 
 ## Build modes
 
-- **cloud** (default): Cognito + API Gateway backend
-- **standalone**: localStorage only, single bundled HTML at `dist-local/index.local.html`
+- **default**: server-backed app — the HTTP adapter talks to the local API server
+- **standalone**: localStorage only, single bundled HTML at `dist-local/index.local.html` (no server, no graph DB)
 
-Backend adapter swap via `@carto/api` alias → `adapters/cloud.js` or `adapters/local.js`.
+Adapter swap via `@carto/api` alias → `adapters/http.js` (default) or `adapters/local.js` (standalone).
 
-## Lambda particulars
+## Request handler particulars
 
-`cartoApi` uses **ES modules** — `.mjs` files. `require()` will not work in lambda/. Imports use `import` syntax.
+`lambda/index.mjs` uses **ES modules** — `.mjs` files. `require()` will not work in `lambda/`. Imports use `import` syntax. It keeps an `(event, context)` handler contract; `lambda/local/server.mjs` serves it over HTTP.
 
 ## Data flow
 
-1. Engagement created via `POST /engagement` → Lambda creates Neo4j graph + initial S3 manifest
-2. Tool output uploaded → Lambda parses (Nmap/Metasploit/Nessus/SharpHound/Nuclei/Ghostwriter) and ingests into Neo4j
-3. Cytoscape renders the graph in-browser via API queries
+1. Engagement data saved via `POST /engagement/{id}/data` (and `/snapshots`, `/imports`) → the handler writes the local JSON store and syncs relationships into Neo4j.
+2. Tool output imported → parsed (Nmap/Metasploit/Nessus/SharpHound/Nuclei/Ghostwriter) and ingested into Neo4j.
+3. Cytoscape renders the graph in-browser via API queries.
