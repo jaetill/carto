@@ -30,8 +30,6 @@ const PII_FIELDS = [
   'authorization',
   // carto-specific
   'neo4jPassword',
-  'cognitoIdToken',
-  'cognitoAccessToken',
 ];
 
 const VALUE_SCRUBBERS = [

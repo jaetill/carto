@@ -1,14 +1,13 @@
-// server.mjs — run the real cartoApi Lambda handler locally.
+// server.mjs — the carto local API server.
 //
-// This is NOT a reimplementation. It imports the exact production handler from
-// ../index.mjs and feeds it API-Gateway-shaped events. Storage and Neo4j are
-// redirected to local resources purely via environment variables:
-//   • CARTO_DATA_DIR   → s3.mjs writes JSON files here instead of S3
-//   • NEO4J_PASSWORD   → graph.mjs skips Secrets Manager
+// Serves the request handler from ../index.mjs over plain HTTP on 127.0.0.1.
+// The handler keeps an (event, context) contract; this server translates HTTP
+// requests into that shape. Storage and Neo4j are local, via environment vars:
+//   • CARTO_DATA_DIR   → store.mjs reads/writes JSON files here
+//   • NEO4J_PASSWORD   → Neo4j password (read from the environment)
 //   • NEO4J_URI/USERNAME/DATABASE → point at the local Neo4j container
 //
-// Auth: locally there is no Cognito. We inject a carto-users group claim so the
-// handler's requireGroup() check passes. Bind to 127.0.0.1 only — never exposed.
+// No auth: single-user local tool (see ADR-0002). Bind to 127.0.0.1 only.
 //
 // Usage:  node lambda/local/server.mjs   (see .env.local / npm run local:api)
 
@@ -43,16 +42,6 @@ function toEvent(req, body) {
     queryStringParameters: Object.fromEntries(url.searchParams),
     headers: req.headers,
     body,
-    // Stand in for the API Gateway Cognito authorizer.
-    requestContext: {
-      authorizer: {
-        claims: {
-          'cognito:groups': 'carto-users',
-          'cognito:username': 'local-dev',
-          email: 'local@localhost',
-        },
-      },
-    },
   };
 }
 

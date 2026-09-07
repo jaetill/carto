@@ -12,7 +12,7 @@ vi.mock('../lambda/lib/sentry.mjs', () => ({
   Sentry: { wrapHandler: (fn) => fn },
 }));
 
-vi.mock('../lambda/s3.mjs', () => ({ s3Get: vi.fn(), s3Put: vi.fn() }));
+vi.mock('../lambda/store.mjs', () => ({ storeGet: vi.fn(), storePut: vi.fn() }));
 vi.mock('../lambda/graph.mjs', () => ({
   getTopology: vi.fn(),
   getAttackPaths: vi.fn(),
@@ -26,25 +26,26 @@ vi.mock('../lambda/sync.mjs', () => ({
   syncEngagementFull: vi.fn(),
 }));
 
-describe('lambda/index.mjs — feedback routing', () => {
+describe('lambda/index.mjs — routing (single-user, no auth)', () => {
   let handler;
   let feedbackHandler;
+  let store;
 
   beforeEach(async () => {
     vi.resetModules();
     const indexMod = await import('../lambda/index.mjs');
     const feedbackMod = await import('../lambda/feedback.mjs');
+    store = await import('../lambda/store.mjs');
     handler = indexMod.handler;
     feedbackHandler = feedbackMod.handler;
   });
 
-  it('routes POST /feedback to feedbackHandler without requiring carto-users group', async () => {
+  it('routes POST /feedback to feedbackHandler', async () => {
     const event = {
       httpMethod: 'POST',
       path: '/feedback',
       headers: { origin: 'https://carto.jaetill.com' },
       body: JSON.stringify({ type: 'bug', description: 'Something broke on the graph page' }),
-      requestContext: { authorizer: { claims: {} } },
     };
     const context = { awsRequestId: 'test-request-id' };
 
@@ -54,13 +55,12 @@ describe('lambda/index.mjs — feedback routing', () => {
     expect(feedbackHandler).toHaveBeenCalledWith(event, context);
   });
 
-  it('routes OPTIONS /feedback to feedbackHandler without requiring carto-users group', async () => {
+  it('routes OPTIONS /feedback to feedbackHandler', async () => {
     const event = {
       httpMethod: 'OPTIONS',
       path: '/feedback',
       headers: { origin: 'https://carto.jaetill.com' },
       body: null,
-      requestContext: { authorizer: { claims: {} } },
     };
 
     const result = await handler(event, {});
@@ -69,18 +69,17 @@ describe('lambda/index.mjs — feedback routing', () => {
     expect(feedbackHandler).toHaveBeenCalled();
   });
 
-  it('returns 403 for other routes when not in carto-users group', async () => {
+  it('serves other routes without any group/auth check', async () => {
     const event = {
       httpMethod: 'GET',
       path: '/engagements',
       headers: {},
       body: null,
-      requestContext: { authorizer: { claims: {} } },
     };
 
     const result = await handler(event, {});
 
-    expect(result.statusCode).toBe(403);
-    expect(result.body).toContain('carto-users');
+    expect(result.statusCode).toBe(200);
+    expect(store.storeGet).toHaveBeenCalledWith('engagements.json');
   });
 });

@@ -2,10 +2,10 @@
 // Triggered automatically after every POST to /data, /snapshots, /imports
 // Extracts: subnets, network connections, processes, ports, vulns, creds,
 //           users, local admins, sessions, shares
-// Reads from: S3 (snapshots.json, imports.json, data.json)
+// Reads from: local store (snapshots.json, imports.json, data.json)
 // Writes to: Neo4j via graph.mjs
 
-import { s3Get } from './s3.mjs';
+import { storeGet } from './store.mjs';
 import {
   syncEngagement as graphSyncEngagement,
   syncHosts,
@@ -314,14 +314,14 @@ export async function afterImportSave(engagementId, imports, hosts) {
   if (creds.length) await syncCredentials(engagementId, creds);
 }
 
-// ── Full re-sync from S3 ──────────────────────────────────
+// ── Full re-sync from the local store ─────────────────────
 
 export async function syncEngagementFull(engagementId) {
   const [engagementsData, data, snapshots, imports] = await Promise.all([
-    s3Get('engagements.json'),
-    s3Get(`engagements/${engagementId}/data.json`),
-    s3Get(`engagements/${engagementId}/snapshots.json`),
-    s3Get(`engagements/${engagementId}/imports.json`),
+    storeGet('engagements.json'),
+    storeGet(`engagements/${engagementId}/data.json`),
+    storeGet(`engagements/${engagementId}/snapshots.json`),
+    storeGet(`engagements/${engagementId}/imports.json`),
   ]);
 
   const eng = (engagementsData || []).find(e => e.id === engagementId);

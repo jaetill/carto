@@ -8,15 +8,14 @@
 //   POST     /engagement/{id}/graph/paths/delete — remove attack path
 //   POST     /engagement/{id}/graph/sync      — force full Neo4j resync
 //
-// Auth: Cognito JWT in Authorization header (validated by API Gateway)
-// S3 bucket: jaetill-carto
-// Env vars: NEO4J_URI, NEO4J_USERNAME, NEO4J_DATABASE
-// Secret:  NEO4J_PASSWORD via Secrets Manager (carto/secrets) — see graph.mjs
+// Auth: none — single-user local tool (see ADR-0002). All routes are open.
+// Storage: local JSON files under CARTO_DATA_DIR (see store.mjs)
+// Env vars: NEO4J_URI, NEO4J_USERNAME, NEO4J_DATABASE, NEO4J_PASSWORD
 // Note: ES module (.mjs) — use import/export, not require()
 
 import { Sentry } from './lib/sentry.mjs';
 import { handler as feedbackHandler } from './feedback.mjs';
-import { s3Get, s3Put } from './s3.mjs';
+import { storeGet, storePut } from './store.mjs';
 import { getTopology, getAttackPaths, addAttackPath, removeAttackPath } from './graph.mjs';
 import { afterDataSave, afterSnapshotSave, afterImportSave, syncEngagementFull } from './sync.mjs';
 
@@ -44,45 +43,28 @@ async function graphSync(label, fn) {
   }
 }
 
-// ── Group authz ───────────────────────────────────────────
-
-function requireGroup(event, group) {
-  const claim = event.requestContext?.authorizer?.claims?.['cognito:groups'];
-  const groups = Array.isArray(claim)
-    ? claim
-    : String(claim || '')
-        .replace(/^\[|\]$/g, '')
-        .split(/[\s,]+/)
-        .filter(Boolean);
-  return groups.includes(group);
-}
-
 // ── Handler ───────────────────────────────────────────────
 
 export const handler = Sentry.wrapHandler(async (event, context) => {
   const method = event.httpMethod;
   const path = event.path;
 
-  // Feedback is public — bypass group check; feedbackHandler enforces its own rate limit
+  // Feedback has its own handler and rate limit.
   if (path === '/feedback') {
     return feedbackHandler(event, context);
-  }
-
-  if (!requireGroup(event, 'carto-users')) {
-    return respond(403, { error: 'Forbidden: not a carto-users group member' });
   }
 
   try {
     // ── Engagements ──────────────────────────────────────
 
     if (method === 'GET' && path === '/engagements') {
-      const data = await s3Get('engagements.json');
+      const data = await storeGet('engagements.json');
       return respond(200, data || []);
     }
 
     if (method === 'POST' && path === '/engagements') {
       const body = JSON.parse(event.body);
-      await s3Put('engagements.json', body);
+      await storePut('engagements.json', body);
       return respond(200, { ok: true });
     }
 
@@ -91,14 +73,14 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     const dataMatch = path.match(/^\/engagement\/([^/]+)\/data$/);
 
     if (method === 'GET' && dataMatch) {
-      const data = await s3Get(`engagements/${dataMatch[1]}/data.json`);
+      const data = await storeGet(`engagements/${dataMatch[1]}/data.json`);
       return respond(data ? 200 : 404, data || {});
     }
 
     if (method === 'POST' && dataMatch) {
       const engId = dataMatch[1];
       const body = JSON.parse(event.body);
-      await s3Put(`engagements/${engId}/data.json`, body);
+      await storePut(`engagements/${engId}/data.json`, body);
       await graphSync('data', () => afterDataSave(engId, body));
       return respond(200, { ok: true });
     }
@@ -108,16 +90,16 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     const snapMatch = path.match(/^\/engagement\/([^/]+)\/snapshots$/);
 
     if (method === 'GET' && snapMatch) {
-      const data = await s3Get(`engagements/${snapMatch[1]}/snapshots.json`);
+      const data = await storeGet(`engagements/${snapMatch[1]}/snapshots.json`);
       return respond(200, data || []);
     }
 
     if (method === 'POST' && snapMatch) {
       const engId = snapMatch[1];
       const snapshots = JSON.parse(event.body);
-      await s3Put(`engagements/${engId}/snapshots.json`, snapshots);
+      await storePut(`engagements/${engId}/snapshots.json`, snapshots);
       await graphSync('snapshots', async () => {
-        const data = await s3Get(`engagements/${engId}/data.json`);
+        const data = await storeGet(`engagements/${engId}/data.json`);
         await afterSnapshotSave(engId, snapshots, data?.hosts || []);
       });
       return respond(200, { ok: true });
@@ -128,16 +110,16 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     const importsMatch = path.match(/^\/engagement\/([^/]+)\/imports$/);
 
     if (method === 'GET' && importsMatch) {
-      const data = await s3Get(`engagements/${importsMatch[1]}/imports.json`);
+      const data = await storeGet(`engagements/${importsMatch[1]}/imports.json`);
       return respond(200, data || []);
     }
 
     if (method === 'POST' && importsMatch) {
       const engId = importsMatch[1];
       const imports = JSON.parse(event.body);
-      await s3Put(`engagements/${engId}/imports.json`, imports);
+      await storePut(`engagements/${engId}/imports.json`, imports);
       await graphSync('imports', async () => {
-        const data = await s3Get(`engagements/${engId}/data.json`);
+        const data = await storeGet(`engagements/${engId}/data.json`);
         await afterImportSave(engId, imports, data?.hosts || []);
       });
       return respond(200, { ok: true });

@@ -1,32 +1,10 @@
 // graph.mjs — Neo4j Cypher operations for carto engagement topology
 // Manages: hosts, subnets, connections, processes, ports, vulnerabilities,
 //          credentials, users, sessions, shares, attack paths
-// Env vars: NEO4J_URI, NEO4J_USERNAME, NEO4J_DATABASE
-// Secret:  NEO4J_PASSWORD fetched from AWS Secrets Manager (carto/secrets)
+// Env vars: NEO4J_URI, NEO4J_USERNAME, NEO4J_DATABASE, NEO4J_PASSWORD
 // Called by: sync.mjs (after data saves) and index.mjs (graph/paths routes)
 
 import neo4j from 'neo4j-driver';
-
-// ── Secrets (cached per cold start) ──────────────────────
-// Local dev sets NEO4J_PASSWORD directly in the environment; when present we
-// skip Secrets Manager entirely (and never import its SDK, which the AWS Lambda
-// runtime provides in the cloud but is not installed for local use). Cloud
-// behavior is unchanged when NEO4J_PASSWORD is unset.
-
-let _secrets;
-async function getSecrets() {
-  if (process.env.NEO4J_PASSWORD) {
-    return { NEO4J_PASSWORD: process.env.NEO4J_PASSWORD };
-  }
-  if (!_secrets) {
-    const { SecretsManagerClient, GetSecretValueCommand } =
-      await import('@aws-sdk/client-secrets-manager');
-    const smClient = new SecretsManagerClient({ region: 'us-east-2' });
-    const res = await smClient.send(new GetSecretValueCommand({ SecretId: 'carto/secrets' }));
-    _secrets = JSON.parse(res.SecretString);
-  }
-  return _secrets;
-}
 
 // ── Driver ────────────────────────────────────────────────
 
@@ -34,10 +12,9 @@ let _driver = null;
 
 async function getDriver() {
   if (!_driver) {
-    const secrets = await getSecrets();
     _driver = neo4j.driver(
       process.env.NEO4J_URI,
-      neo4j.auth.basic(process.env.NEO4J_USERNAME, secrets.NEO4J_PASSWORD),
+      neo4j.auth.basic(process.env.NEO4J_USERNAME, process.env.NEO4J_PASSWORD),
     );
   }
   return _driver;
