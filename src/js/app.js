@@ -1,6 +1,6 @@
 import './feedback.js';
 import { isAuthenticated, startLogin, logout, parseIdToken } from './auth.js';
-import { DEBUG_MODE } from './config.js';
+import { DEBUG_MODE, LOCAL_API } from './config.js';
 import { loadEngagements } from './data/index.js';
 import { renderSidebar } from './components/renderEngagements.js';
 import { renderEngagement } from './components/renderEngagement.js';
@@ -31,17 +31,20 @@ document.getElementById('new-eng-btn').addEventListener('click', () => {
 });
 
 async function init() {
-  // Auth gate
-  if (!isAuthenticated()) {
-    return startLogin();
-  }
+  // Local-backend mode has no Cognito — skip both gates.
+  if (!LOCAL_API) {
+    // Auth gate
+    if (!isAuthenticated()) {
+      return startLogin();
+    }
 
-  // Authz gate: must be in carto-users group
-  const claims = parseIdToken() || {};
-  const groups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'] : [];
-  if (!groups.includes(REQUIRED_GROUP)) {
-    window.location.replace(PORTAL_URL);
-    return;
+    // Authz gate: must be in carto-users group
+    const claims = parseIdToken() || {};
+    const groups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'] : [];
+    if (!groups.includes(REQUIRED_GROUP)) {
+      window.location.replace(PORTAL_URL);
+      return;
+    }
   }
 
   setNavigate(navigate);

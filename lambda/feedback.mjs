@@ -3,7 +3,9 @@
 
 import { Sentry } from './lib/sentry.mjs';
 import logger from './lib/logger.mjs';
-import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
+// Secrets Manager SDK is imported lazily (see getSecrets) so this module can be
+// loaded by the local dev server, which never invokes the /feedback route and
+// does not install the AWS-runtime-provided secrets-manager package.
 
 const REGION = process.env.AWS_REGION || 'us-east-2';
 const REPO_OWNER = process.env.GITHUB_REPO_OWNER || 'jaetill';
@@ -84,12 +86,14 @@ function respond(status, body, headers) {
   return { statusCode: status, headers, body: JSON.stringify(body) };
 }
 
-const smClient = new SecretsManagerClient({ region: REGION });
 const checkRateLimit = makeRateLimiter();
 
 let _secrets;
 async function getSecrets() {
   if (!_secrets) {
+    const { SecretsManagerClient, GetSecretValueCommand } =
+      await import('@aws-sdk/client-secrets-manager');
+    const smClient = new SecretsManagerClient({ region: REGION });
     const res = await smClient.send(new GetSecretValueCommand({ SecretId: SECRET_ID }));
     _secrets = JSON.parse(res.SecretString);
   }

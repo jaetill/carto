@@ -6,15 +6,22 @@
 // Called by: sync.mjs (after data saves) and index.mjs (graph/paths routes)
 
 import neo4j from 'neo4j-driver';
-import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
-
-const smClient = new SecretsManagerClient({ region: 'us-east-2' });
 
 // ── Secrets (cached per cold start) ──────────────────────
+// Local dev sets NEO4J_PASSWORD directly in the environment; when present we
+// skip Secrets Manager entirely (and never import its SDK, which the AWS Lambda
+// runtime provides in the cloud but is not installed for local use). Cloud
+// behavior is unchanged when NEO4J_PASSWORD is unset.
 
 let _secrets;
 async function getSecrets() {
+  if (process.env.NEO4J_PASSWORD) {
+    return { NEO4J_PASSWORD: process.env.NEO4J_PASSWORD };
+  }
   if (!_secrets) {
+    const { SecretsManagerClient, GetSecretValueCommand } =
+      await import('@aws-sdk/client-secrets-manager');
+    const smClient = new SecretsManagerClient({ region: 'us-east-2' });
     const res = await smClient.send(new GetSecretValueCommand({ SecretId: 'carto/secrets' }));
     _secrets = JSON.parse(res.SecretString);
   }

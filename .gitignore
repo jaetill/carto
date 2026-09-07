@@ -3,6 +3,10 @@ dist/
 dist-local/
 .env
 
+# Local backend (dev-only): secrets file and the local data store
+lambda/local/.env.local
+lambda/local/data/
+
 # Claude Code
 .claude/settings.local.json
 .claude/worktrees/

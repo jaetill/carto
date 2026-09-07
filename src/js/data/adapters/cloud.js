@@ -1,9 +1,15 @@
 import { getIdToken } from '../../auth.js';
+import { API_BASE, LOCAL_API } from '../../config.js';
 
-const API_URL = 'https://9o7c3668a4.execute-api.us-east-2.amazonaws.com/prod';
+const API_URL = API_BASE;
+
+// Local backend ignores auth; send a placeholder so no Cognito token is needed.
+function authToken() {
+  return LOCAL_API ? 'local-dev' : getIdToken();
+}
 
 export async function apiGet(path) {
-  const token = getIdToken();
+  const token = authToken();
   const res = await fetch(`${API_URL}${path}`, {
     headers: { Authorization: token },
   });
@@ -13,7 +19,7 @@ export async function apiGet(path) {
 }
 
 export async function apiPost(path, body) {
-  const token = getIdToken();
+  const token = authToken();
   const res = await fetch(`${API_URL}${path}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json', Authorization: token },
