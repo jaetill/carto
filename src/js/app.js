@@ -23,6 +23,10 @@ document.getElementById('new-eng-btn').addEventListener('click', () => {
   import('./components/renderEngagements.js').then(m => m.showNewEngagementForm());
 });
 
+document.getElementById('console-btn')?.addEventListener('click', () => {
+  import('./components/renderConsole.js').then(m => m.renderConsole());
+});
+
 async function init() {
   // Single-user local tool (see ADR-0002) — no auth gate.
   setNavigate(navigate);

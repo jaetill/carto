@@ -12,7 +12,11 @@
 // Usage:  node lambda/local/server.mjs   (see .env.local / npm run local:api)
 
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { handler } from '../index.mjs';
+import { ingest } from './lib/ingest.mjs';
+import { advise } from './lib/advisor.mjs';
 
 const PORT = Number(process.env.CARTO_LOCAL_PORT || 8787);
 const HOST = '127.0.0.1';
@@ -34,6 +38,81 @@ function readBody(req) {
     req.on('end', () => resolve(data || null));
     req.on('error', reject);
   });
+}
+
+// ── Command console (/exec) ───────────────────────────────
+// LOCAL REMOTE-CODE-EXECUTION SURFACE BY DESIGN. Runs an arbitrary command and
+// streams its output back to the browser, then ingests + advises. Safe only
+// because this server binds to 127.0.0.1 (single user). Guardrails:
+//   • loopback bind (never expose this server on a LAN),
+//   • Origin check so a drive-by web page can't POST a command here.
+
+function originAllowed(req) {
+  const o = req.headers.origin;
+  if (!o) return true; // curl / local CLI tools send no Origin
+  try {
+    const u = new URL(o);
+    return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  } catch { return false; }
+}
+
+// Pull an `-oX <file>` target (not '-') out of a command, if present.
+function execOutputXmlFile(cmd) {
+  const m = cmd.match(/-oX\s+(\S+)/);
+  return m && m[1] !== '-' ? m[1] : null;
+}
+
+const RESULT_MARK = 'CARTO_RESULT';
+
+async function handleExec(req, res) {
+  if (!originAllowed(req)) {
+    res.writeHead(403, { 'Content-Type': 'application/json', ...CORS });
+    return res.end(JSON.stringify({ error: 'forbidden origin' }));
+  }
+  const raw = await readBody(req);
+  let cmd, engagement = 'home', name;
+  try { ({ cmd, engagement = 'home', name } = JSON.parse(raw || '{}')); } catch { cmd = null; }
+  if (!cmd || typeof cmd !== 'string') {
+    res.writeHead(400, { 'Content-Type': 'application/json', ...CORS });
+    return res.end(JSON.stringify({ error: 'cmd (string) required' }));
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Accel-Buffering': 'no',
+    ...CORS,
+  });
+
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true });
+  let stdout = '';
+  child.stdout.on('data', (c) => { const s = c.toString(); stdout += s; res.write(s); });
+  child.stderr.on('data', (c) => res.write(c.toString()));
+
+  const exitCode = await new Promise((resolve) => {
+    child.on('close', resolve);
+    child.on('error', (e) => { res.write(`\n[carto] failed to start: ${e.message}\n`); resolve(-1); });
+  });
+
+  // Parse an -oX file if one was written, else the captured stdout.
+  const xmlFile = execOutputXmlFile(cmd);
+  let text = stdout, sourceFile;
+  if (xmlFile) { try { text = await readFile(xmlFile, 'utf8'); sourceFile = xmlFile; } catch { /* not written */ } }
+
+  const payload = { exitCode };
+  try {
+    const result = await ingest({ command: cmd, text, sourceFile, exitCode, engagement, engagementName: name });
+    payload.result = {
+      ingested: result.ingested, reason: result.reason, tool: result.tool,
+      engagement: result.engagement, added: result.added, updated: result.updated,
+      summary: result.summary, graphWarning: result.graphWarning,
+    };
+    if (result.ingested) payload.advice = await advise({ result, event: { command: cmd } });
+  } catch (e) {
+    payload.error = e.message;
+  }
+  res.write(`\n${RESULT_MARK}${JSON.stringify(payload)}`);
+  res.end();
 }
 
 // Translate an incoming HTTP request into the Lambda event the handler expects.
@@ -60,6 +139,10 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url.split('?')[0] === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
     return res.end(JSON.stringify({ ok: true, service: 'carto-local-api', ts: new Date().toISOString() }));
+  }
+  // Command console — streams output live, then ingests + advises.
+  if (req.method === 'POST' && req.url.split('?')[0] === '/exec') {
+    return handleExec(req, res);
   }
   try {
     const body = await readBody(req);
