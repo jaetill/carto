@@ -11,7 +11,7 @@
                     "local:neo4j:stop": "docker rm -f carto-neo4j",
                     "local:api": "node --env-file=lambda/local/.env.local lambda/local/server.mjs",
                     "local:feed": "node lambda/local/feed.mjs",
-                    "local:run": "node lambda/local/run.mjs",
+                    "local:run": "node --env-file=lambda/local/.env.local lambda/local/run.mjs",
                     "preview": "vite preview",
                     "test": "vitest run --passWithNoTests",
                     "test:watch": "vitest",
