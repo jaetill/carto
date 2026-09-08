@@ -181,6 +181,8 @@ async function onSubmit(e) {
     outEl.scrollTop = outEl.scrollHeight;
     // A scan may have created/updated an engagement — refresh sidebar + selector.
     try { await loadEngagements(); renderSidebar(); refreshEngagements(); } catch { /* ignore */ }
+    // Re-render the suggestion cards so they reflect the new scan data.
+    import('./renderSuggestions.js').then((m) => m.refreshSuggestions()).catch(() => {});
   }
 }
 

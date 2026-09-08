@@ -13,6 +13,21 @@ async function fetchSuggestions(engagementId) {
   return res.json();
 }
 
+// Track what's on screen so a finished console command can re-render it.
+let engRef = null;
+let hostRef = null;
+
+// Re-render whatever suggestion cards are currently visible — called after a
+// console command completes/fails so the lists reflect the new scan data.
+export function refreshSuggestions() {
+  if (engRef && engRef.container && engRef.container.isConnected) {
+    renderEngagementSuggestions(engRef.container, engRef.engagementId);
+  }
+  if (hostRef && hostRef.container && hostRef.container.isConnected) {
+    renderHostSuggestions(hostRef.container, hostRef.ip, hostRef.engagementId);
+  }
+}
+
 function cmdRow(item) {
   const row = document.createElement('div');
   row.className = 'flex items-start gap-3 py-1.5 border-b border-slate-100 last:border-0';
@@ -41,6 +56,8 @@ function cmdRow(item) {
 }
 
 export async function renderEngagementSuggestions(container, engagementId) {
+  engRef = { container, engagementId };
+  container.innerHTML = '';
   const card = document.createElement('div');
   card.className = 'mb-6 rounded-lg border border-indigo-200 bg-indigo-50/50 p-4';
   const h = document.createElement('h3');
@@ -70,6 +87,8 @@ export async function renderEngagementSuggestions(container, engagementId) {
 }
 
 export async function renderHostSuggestions(container, ip, engagementId) {
+  hostRef = { container, ip, engagementId };
+  container.innerHTML = '';
   const card = document.createElement('div');
   card.className = 'mt-4 rounded-lg border border-slate-200 bg-white p-4';
   const h = document.createElement('h3');

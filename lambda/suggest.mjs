@@ -4,38 +4,64 @@
 // used to produce per-host command lists and a ranked engagement-level rollup.
 // This is the "what could I run right now" floor; the Claude advisor (advisor.mjs)
 // is the deeper, output-aware layer that runs after a command.
+//
+// Platform-aware: commands run in carto's console on THIS host, so we emit
+// commands that actually run here. On Windows we use nmap NSE scripts (nmap is
+// the portable common denominator); on a Linux pentest box we prefer the
+// sharper tools (netexec/whatweb). Selected via process.platform.
 
+const WIN = process.platform === 'win32';
+const octet = (ip) => (ip || '').split('.').pop() || 'host';
+
+// Each move: a matcher, a value weight, a rationale, and a command per platform.
 const MOVES = [
   { test: (s, p) => p === 445 || /smb|microsoft-ds|netbios/.test(s), weight: 90,
-    why: 'SMB — enumerate shares & users, lateral movement',
-    cmd: (ip) => `nxc smb ${ip} -u '' -p '' --shares` },
+    why: 'SMB — enumerate shares, users, OS',
+    win: (ip) => `nmap -p445 --script smb-os-discovery,smb-enum-shares,smb-enum-users ${ip} -oX smb-${octet(ip)}.xml`,
+    nix: (ip) => `nxc smb ${ip} -u '' -p '' --shares` },
+
   { test: (s, p) => p === 3389 || /ms-wbt|rdp/.test(s), weight: 85,
-    why: 'RDP — check auth',
-    cmd: (ip) => `nxc rdp ${ip} -u users.txt -p passwords.txt` },
+    why: 'RDP — NTLM info / auth',
+    win: (ip) => `nmap -p3389 --script rdp-ntlm-info ${ip} -oX rdp-${octet(ip)}.xml`,
+    nix: (ip) => `nxc rdp ${ip} -u users.txt -p passwords.txt` },
+
   { test: (s, p) => p === 1433 || /ms-?sql/.test(s), weight: 80,
-    why: 'MSSQL — try access',
-    cmd: (ip) => `nxc mssql ${ip} -u sa -p '' --local-auth` },
+    why: 'MSSQL — instance info',
+    win: (ip) => `nmap -p1433 --script ms-sql-info,ms-sql-ntlm-info ${ip} -oX mssql-${octet(ip)}.xml`,
+    nix: (ip) => `nxc mssql ${ip} -u sa -p '' --local-auth` },
+
   { test: (s, p) => p === 1080 || /socks/.test(s), weight: 75,
     why: 'SOCKS proxy — test for open pivot',
-    cmd: (ip, p) => `nmap -p${p || 1080} --script socks-open-proxy ${ip} -oX socks-${ip.split('.').pop()}.xml` },
+    win: (ip, p) => `nmap -p${p || 1080} --script socks-open-proxy ${ip} -oX socks-${octet(ip)}.xml`,
+    nix: (ip, p) => `nmap -p${p || 1080} --script socks-open-proxy ${ip} -oX socks-${octet(ip)}.xml` },
+
   { test: (s, p) => p === 22 || /ssh/.test(s), weight: 70,
-    why: 'SSH — banner + weak creds',
-    cmd: (ip, p) => `nxc ssh ${ip}${p && p !== 22 ? ` --port ${p}` : ''} -u users.txt -p passwords.txt` },
+    why: 'SSH — algos & auth methods',
+    win: (ip, p) => `nmap -p${p || 22} --script ssh2-enum-algos,ssh-auth-methods ${ip} -oX ssh-${octet(ip)}.xml`,
+    nix: (ip, p) => `nxc ssh ${ip}${p && p !== 22 ? ` --port ${p}` : ''} -u users.txt -p passwords.txt` },
+
   { test: (s, p) => p === 3306 || /mysql/.test(s), weight: 60,
-    why: 'MySQL — probe',
-    cmd: (ip) => `mysql -h ${ip} -u root` },
+    why: 'MySQL — server info',
+    win: (ip) => `nmap -p3306 --script mysql-info ${ip} -oX mysql-${octet(ip)}.xml`,
+    nix: (ip) => `mysql -h ${ip} -u root` },
+
   { test: (s, p) => p === 5432 || /postgres/.test(s), weight: 60,
-    why: 'Postgres — probe',
-    cmd: (ip) => `psql -h ${ip} -U postgres` },
+    why: 'Postgres — version/probe',
+    win: (ip) => `nmap -p5432 -sV ${ip} -oX pg-${octet(ip)}.xml`,
+    nix: (ip) => `psql -h ${ip} -U postgres` },
+
   { test: (s, p) => p === 21 || /ftp/.test(s), weight: 55,
-    why: 'FTP — check anonymous',
-    cmd: (ip) => `ftp ${ip}` },
+    why: 'FTP — anonymous / banner',
+    win: (ip) => `nmap -p21 --script ftp-anon,ftp-syst ${ip} -oX ftp-${octet(ip)}.xml`,
+    nix: (ip) => `ftp ${ip}` },
+
   { test: (s, p) => p === 80 || p === 443 || p === 8080 || p === 8443 || /http/.test(s), weight: 50,
-    why: 'HTTP — fingerprint & content',
-    cmd: (ip, p) => `whatweb http://${ip}:${p}` },
+    why: 'HTTP — title, headers, content',
+    win: (ip, p) => `nmap -p${p} --script http-title,http-headers,http-enum ${ip} -oX http-${octet(ip)}-${p}.xml`,
+    nix: (ip, p) => `whatweb http://${ip}:${p}` },
 ];
 
-const octet = (ip) => (ip || '').split('.').pop() || 'host';
+const runCmd = (m, ip, p) => (WIN ? m.win : m.nix)(ip, p);
 
 // Suggestions for a single host: [{ cmd, why, weight, port }], strongest first.
 export function suggestForHost(host) {
@@ -53,7 +79,7 @@ export function suggestForHost(host) {
     const m = MOVES.find((mv) => mv.test(svc, p.number));
     if (m && !seen.has(m.why)) {
       seen.add(m.why);
-      out.push({ cmd: m.cmd(ip, p.number), why: m.why, weight: m.weight, port: p.number });
+      out.push({ cmd: runCmd(m, ip, p.number), why: m.why, weight: m.weight, port: p.number });
     }
   }
   if (!out.length) {
@@ -85,5 +111,5 @@ export function buildSuggestions(hosts, topN = 5) {
     if (top.length >= topN) break;
     if (!top.includes(c)) top.push(c);
   }
-  return { topCommands: top.slice(0, topN), perHost };
+  return { topCommands: top.slice(0, topN), perHost, platform: WIN ? 'windows' : 'nix' };
 }
