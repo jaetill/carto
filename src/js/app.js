@@ -2,6 +2,7 @@ import { DEBUG_MODE } from './config.js';
 import { loadEngagements } from './data/index.js';
 import { renderSidebar } from './components/renderEngagements.js';
 import { renderEngagement } from './components/renderEngagement.js';
+import { initConsoleDock, toggleConsole } from './components/renderConsole.js';
 import { setNavigate, setCurrentEngagement } from './nav.js';
 
 async function navigate(engagementId) {
@@ -23,13 +24,12 @@ document.getElementById('new-eng-btn').addEventListener('click', () => {
   import('./components/renderEngagements.js').then(m => m.showNewEngagementForm());
 });
 
-document.getElementById('console-btn')?.addEventListener('click', () => {
-  import('./components/renderConsole.js').then(m => m.renderConsole());
-});
+document.getElementById('console-btn')?.addEventListener('click', () => toggleConsole());
 
 async function init() {
   // Single-user local tool (see ADR-0002) — no auth gate.
   setNavigate(navigate);
+  initConsoleDock(); // build the persistent console dock once (hidden until toggled)
 
   try {
     await loadEngagements();
