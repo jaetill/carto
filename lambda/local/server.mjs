@@ -22,6 +22,9 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Authorization,Content-Type',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+  // Chrome Private Network Access: a localhost page fetching 127.0.0.1 sends a
+  // PNA preflight and blocks the response without this header.
+  'Access-Control-Allow-Private-Network': 'true',
 };
 
 function readBody(req) {
