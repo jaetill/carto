@@ -114,8 +114,9 @@ export function renderConsole() {
           }
           out.scrollTop = out.scrollHeight;
         }
-        if (sawMark && buf.trim()) {
-          try { showResult(JSON.parse(buf)); } catch { /* partial/invalid */ }
+        if (sawMark) {
+          const s = buf.indexOf('{'); // tolerate any stray bytes before the JSON
+          if (s >= 0) { try { showResult(JSON.parse(buf.slice(s))); } catch { /* partial/invalid */ } }
         }
       }
     } catch (err) {

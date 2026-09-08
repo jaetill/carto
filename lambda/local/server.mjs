@@ -62,7 +62,7 @@ function execOutputXmlFile(cmd) {
   return m && m[1] !== '-' ? m[1] : null;
 }
 
-const RESULT_MARK = 'CARTO_RESULT';
+const RESULT_MARK = 'CARTO_RESULT';
 
 async function handleExec(req, res) {
   if (!originAllowed(req)) {
