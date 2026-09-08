@@ -15,7 +15,7 @@
 
 import { Sentry } from './lib/sentry.mjs';
 import { storeGet, storePut } from './store.mjs';
-import { getTopology, getAttackPaths, addAttackPath, removeAttackPath, getHostPorts } from './graph.mjs';
+import { getTopology, getAttackPaths, addAttackPath, removeAttackPath, getSuggestData } from './graph.mjs';
 import { buildSuggestions } from './suggest.mjs';
 import { afterDataSave, afterSnapshotSave, afterImportSave, syncEngagementFull } from './sync.mjs';
 
@@ -133,8 +133,9 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     const suggMatch = path.match(/^\/engagement\/([^/]+)\/suggestions$/);
 
     if (method === 'GET' && suggMatch) {
-      const hosts = await getHostPorts(suggMatch[1]);
-      return respond(200, buildSuggestions(hosts));
+      const data = await getSuggestData(suggMatch[1]);
+      const from = event.queryStringParameters?.from || 'local';
+      return respond(200, buildSuggestions(data, from));
     }
 
     // ── Graph: attack paths ───────────────────────────────

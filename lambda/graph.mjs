@@ -377,25 +377,38 @@ export async function getTopology(engagementId) {
   };
 }
 
-// ── Query: Host ports (for suggestions) ───────────────────
+// ── Query: data for suggestions (hosts + ports + status + subnets + edges) ──
 
-export async function getHostPorts(engagementId) {
-  const recs = await run(
-    `MATCH (e:Engagement {id: $engagementId})-[:HAS_HOST]->(h:Host)
-     OPTIONAL MATCH (h)-[:EXPOSES]->(p:Port {state: 'open'})
-     RETURN h.ip AS ip, h.hostname AS hostname, h.os AS os,
-            collect({number: p.number, service: p.service, version: p.version, state: p.state}) AS ports
-     ORDER BY h.ip`,
-    { engagementId },
-  );
-  return recs.map(r => ({
+export async function getSuggestData(engagementId) {
+  const [hostRecs, edgeRecs] = await Promise.all([
+    run(
+      `MATCH (e:Engagement {id: $engagementId})-[:HAS_HOST]->(h:Host)
+       OPTIONAL MATCH (h)-[:EXPOSES]->(p:Port {state: 'open'})
+       OPTIONAL MATCH (h)-[:IN_SUBNET]->(s:Subnet)
+       RETURN h.ip AS ip, h.hostname AS hostname, h.osFamily AS osFamily, h.status AS status,
+              collect(DISTINCT s.cidr) AS subnets,
+              collect(DISTINCT {number: p.number, service: p.service, version: p.version, state: p.state}) AS ports
+       ORDER BY h.ip`,
+      { engagementId },
+    ),
+    run(
+      `MATCH (e:Engagement {id: $engagementId})-[:HAS_HOST]->(a:Host)-[:CONNECTS_TO]->(b:Host)<-[:HAS_HOST]-(e)
+       RETURN a.ip AS source, b.ip AS target`,
+      { engagementId },
+    ),
+  ]);
+  const hosts = hostRecs.map(r => ({
     ip:       r.get('ip'),
     hostname: r.get('hostname'),
-    os:       r.get('os'),
+    osFamily: r.get('osFamily'),
+    status:   r.get('status'),
+    subnets:  (r.get('subnets') || []).filter(Boolean),
     ports: (r.get('ports') || [])
       .filter(p => p && p.number != null)
       .map(p => ({ number: toInt(p.number), service: p.service, version: p.version, state: p.state })),
   }));
+  const edges = edgeRecs.map(r => ({ source: r.get('source'), target: r.get('target') }));
+  return { hosts, edges };
 }
 
 // ── Query: Attack Paths ───────────────────────────────────
