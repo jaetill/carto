@@ -23,10 +23,12 @@ Runs entirely locally — single user, no cloud, no auth (see [ADR-0002](docs/ad
 - **Auth**: none. Single-user local tool — all routes are open.
 
 ## Retired cloud deployment (ADR-0002)
-Carto used to deploy to AWS. That path is removed from the codebase, but **the
-live resources below still exist in AWS** until torn down (from `master`, which
-still holds the Terraform). Kept here only as a teardown reference — nothing in
-the current code uses them.
+Carto used to deploy to AWS. **These resources were torn down on 2026-09-07** via
+`tofu destroy` (61 resources; remote state now empty). The shared Cognito pool was
+never carto-managed and is untouched. The two Secrets Manager secrets are in
+scheduled deletion (recovery window). A full backup of the S3 bucket (139 objects,
+including the `181f53f8` engagement) is at `_backups/carto-s3-2026-09-07/`. IDs kept
+below as a historical record.
 
 | Resource | Value |
 |---|---|
