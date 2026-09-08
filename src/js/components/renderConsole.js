@@ -191,7 +191,14 @@ function showResult(payload) {
     adviceEl.innerHTML = html;
     adviceEl.hidden = false;
   } else if (r && !r.ingested) {
-    adviceEl.innerHTML = `<div class="px-3 py-2 text-xs text-slate-500">Ran (exit ${payload.exitCode}). Nothing carto could parse from this one.</div>`;
+    let html = '<div class="px-3 py-2">';
+    html += `<div class="text-xs text-slate-500">Ran (exit ${payload.exitCode}) — not a parseable scan.</div>`;
+    if (payload.advice && payload.advice.text) {
+      html += `<div class="mt-1 text-xs text-slate-500">carto (${esc(payload.advice.source)})</div>`;
+      html += `<div class="mt-1 text-sm text-slate-800 whitespace-pre-wrap font-mono">${esc(payload.advice.text)}</div>`;
+    }
+    html += '</div>';
+    adviceEl.innerHTML = html;
     adviceEl.hidden = false;
   } else if (payload.error) {
     adviceEl.innerHTML = `<div class="px-3 py-2 text-xs text-red-600">${esc(payload.error)}</div>`;

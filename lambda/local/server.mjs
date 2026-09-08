@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { handler } from '../index.mjs';
 import { ingest } from './lib/ingest.mjs';
-import { advise } from './lib/advisor.mjs';
+import { advise, adviseError } from './lib/advisor.mjs';
 
 const PORT = Number(process.env.CARTO_LOCAL_PORT || 8787);
 const HOST = '127.0.0.1';
@@ -85,9 +85,9 @@ async function handleExec(req, res) {
   });
 
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true });
-  let stdout = '';
+  let stdout = '', stderr = '';
   child.stdout.on('data', (c) => { const s = c.toString(); stdout += s; res.write(s); });
-  child.stderr.on('data', (c) => res.write(c.toString()));
+  child.stderr.on('data', (c) => { const s = c.toString(); stderr += s; res.write(s); });
 
   const exitCode = await new Promise((resolve) => {
     child.on('close', resolve);
@@ -107,7 +107,12 @@ async function handleExec(req, res) {
       engagement: result.engagement, added: result.added, updated: result.updated,
       summary: result.summary, graphWarning: result.graphWarning,
     };
-    if (result.ingested) payload.advice = await advise({ result, event: { command: cmd } });
+    if (result.ingested) {
+      payload.advice = await advise({ result, event: { command: cmd } });
+    } else {
+      // Command failed or wasn't a recognized scan — let Claude read the error.
+      payload.advice = await adviseError({ command: cmd, exitCode, output: `${stdout}\n${stderr}` });
+    }
   } catch (e) {
     payload.error = e.message;
   }

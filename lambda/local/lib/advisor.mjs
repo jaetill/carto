@@ -111,6 +111,52 @@ and terminal-friendly: name the host/IP and an exact command to run. No preamble
   return { source: `claude:${model}`, text: text || '(no suggestion returned)' };
 }
 
+// ── error / unparseable path ──────────────────────────────
+// When a command fails or produces nothing carto can parse, send the raw
+// command + exit code + output to Claude and ask it to diagnose and hand back a
+// corrected command. This is the "you got a syntax error, here's the fix" move.
+
+async function claudeAdviseError({ command, exitCode, output }) {
+  const model = process.env.CARTO_ADVISOR_MODEL || 'claude-sonnet-5';
+  const tail = (output || '').slice(-2000);
+  const prompt = `You are assisting a penetration tester in the tool "carto" on a Windows host; commands run via PowerShell.
+This command produced no parseable results:
+$ ${command}
+Exit code: ${exitCode}
+Output (tail):
+${tail || '(no output)'}
+
+Say in one line what went wrong. Then give a corrected, ready-to-run command that works on this Windows/PowerShell host — if the tool isn't available on Windows, name the right alternative. Terse, exact command, no preamble.`;
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({ model, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Anthropic API ${res.status}: ${body.slice(0, 200)}`);
+  }
+  const json = await res.json();
+  const text = (json.content || []).map((b) => b.text).filter(Boolean).join('\n').trim();
+  return { source: `claude:${model} (diagnose)`, text: text || '(no suggestion returned)' };
+}
+
+// Returns advice for a failed/unparseable command, or null if there's no Claude
+// key (the rule engine has nothing useful to say about an arbitrary error).
+export async function adviseError({ command, exitCode, output }) {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  try {
+    return await claudeAdviseError({ command, exitCode, output });
+  } catch (e) {
+    return { source: 'diagnose (unavailable)', text: `Claude unavailable: ${e.message}` };
+  }
+}
+
 // ── dispatch ──────────────────────────────────────────────
 
 export async function advise({ result, event }) {
