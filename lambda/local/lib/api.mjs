@@ -32,7 +32,7 @@ export function makeApi(base = process.env.CARTO_API || 'http://127.0.0.1:8787')
     async ensureEngagement(id, name) {
       const list = (await get('/engagements')) || [];
       if (list.find((e) => e.id === id)) return false;
-      list.push({ id, name: name || id, createdAt: Date.now() });
+      list.push({ id, name: name || id, status: 'active', createdAt: Date.now() });
       await post('/engagements', list);
       return true;
     },
