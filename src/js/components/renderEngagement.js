@@ -141,6 +141,11 @@ export async function renderEngagement(engagementId) {
       return;
     }
 
+    // ── Suggested next steps (rollup, above the host table) ──
+    const suggWrap = document.createElement('div');
+    container.appendChild(suggWrap);
+    import('./renderSuggestions.js').then(m => m.renderEngagementSuggestions(suggWrap, engagementId));
+
     // ── Two-column layout ─────────────────────────────────
     const cols = document.createElement('div');
     cols.className = 'grid grid-cols-3 gap-6';

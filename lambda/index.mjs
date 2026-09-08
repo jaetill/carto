@@ -15,7 +15,8 @@
 
 import { Sentry } from './lib/sentry.mjs';
 import { storeGet, storePut } from './store.mjs';
-import { getTopology, getAttackPaths, addAttackPath, removeAttackPath } from './graph.mjs';
+import { getTopology, getAttackPaths, addAttackPath, removeAttackPath, getHostPorts } from './graph.mjs';
+import { buildSuggestions } from './suggest.mjs';
 import { afterDataSave, afterSnapshotSave, afterImportSave, syncEngagementFull } from './sync.mjs';
 
 // ── Response helper ───────────────────────────────────────
@@ -126,6 +127,14 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     if (method === 'GET' && graphMatch) {
       const topology = await getTopology(graphMatch[1]);
       return respond(200, topology);
+    }
+
+    // ── Suggestions: precomputed enumeration next-steps ───
+    const suggMatch = path.match(/^\/engagement\/([^/]+)\/suggestions$/);
+
+    if (method === 'GET' && suggMatch) {
+      const hosts = await getHostPorts(suggMatch[1]);
+      return respond(200, buildSuggestions(hosts));
     }
 
     // ── Graph: attack paths ───────────────────────────────

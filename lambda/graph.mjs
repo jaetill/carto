@@ -377,6 +377,27 @@ export async function getTopology(engagementId) {
   };
 }
 
+// ── Query: Host ports (for suggestions) ───────────────────
+
+export async function getHostPorts(engagementId) {
+  const recs = await run(
+    `MATCH (e:Engagement {id: $engagementId})-[:HAS_HOST]->(h:Host)
+     OPTIONAL MATCH (h)-[:EXPOSES]->(p:Port {state: 'open'})
+     RETURN h.ip AS ip, h.hostname AS hostname, h.os AS os,
+            collect({number: p.number, service: p.service, version: p.version, state: p.state}) AS ports
+     ORDER BY h.ip`,
+    { engagementId },
+  );
+  return recs.map(r => ({
+    ip:       r.get('ip'),
+    hostname: r.get('hostname'),
+    os:       r.get('os'),
+    ports: (r.get('ports') || [])
+      .filter(p => p && p.number != null)
+      .map(p => ({ number: toInt(p.number), service: p.service, version: p.version, state: p.state })),
+  }));
+}
+
 // ── Query: Attack Paths ───────────────────────────────────
 
 export async function getAttackPaths(engagementId) {

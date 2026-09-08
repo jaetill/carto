@@ -81,6 +81,11 @@ export function renderHost(engagementId, hostId, data, snapshots, onBack, import
     header.appendChild(headerActions);
     container.appendChild(header);
 
+    // ── Enumeration commands for this host ────────────────
+    const hostSuggWrap = document.createElement('div');
+    container.appendChild(hostSuggWrap);
+    import('./renderSuggestions.js').then(m => m.renderHostSuggestions(hostSuggWrap, host.ip, engagementId));
+
     // ── Stats row ─────────────────────────────────────────
     const hostSnaps = snapshots.filter(s => s.hostId === hostId).sort((a, b) => b.timestamp - a.timestamp);
     const hostNotes = (data.notes || []).filter(n => n.hostId === hostId).sort((a, b) => b.timestamp - a.timestamp);

@@ -105,6 +105,14 @@ export function toggleConsole(show) {
   if (willShow) { refreshEngagements(); inputEl.focus(); outEl.scrollTop = outEl.scrollHeight; }
 }
 
+// Paste a command into the console input (opening the dock) — used by the
+// suggestion cards' "→ console" buttons. Does not auto-run; the user reviews it.
+export function pasteToConsole(cmd) {
+  if (!built) initConsoleDock();
+  toggleConsole(true);
+  if (inputEl) { inputEl.value = cmd; inputEl.focus(); }
+}
+
 function refreshEngagements() {
   const cur = selEl.value || currentEngagementId;
   selEl.innerHTML = '';
