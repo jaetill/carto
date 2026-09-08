@@ -125,7 +125,11 @@ ui/toast.js                   — toast notifications
 ```
 
 ## Running locally
-Three processes (see `lambda/local/README.md`):
+**One-click:** double-click **`Start Carto.cmd`** — starts Docker/Neo4j, the API,
+and the UI (each in its own window) and opens the browser. **`Stop Carto.cmd`**
+stops the API + UI. Idempotent — safe to run even if some services are already up.
+
+Manual equivalent (three processes; see `lambda/local/README.md`):
 - `npm run local:neo4j` — Neo4j in Docker (bolt on `localhost:7687`)
 - `npm run local:api` — the API server on `http://127.0.0.1:8787`
 - `npm run dev` — the frontend (Vite) against the local API
