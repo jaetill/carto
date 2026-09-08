@@ -78,16 +78,21 @@ async function claudeAdvise({ result, event }) {
     })
     .join('\n');
 
-  const prompt = `You are assisting a penetration tester working a network in the tool "carto".
-They just ran: ${event.command || '(scan)'}
+  const prompt = `You are assisting a penetration tester working a network in the tool "carto" on a Windows host (commands run via PowerShell; nmap is available).
+They ran: ${event.command || '(scan)'}
 
-New/updated hosts from this run:
+carto has ALREADY parsed this output and imported the hosts/services into its graph
+automatically — the entries below are now in carto. Do NOT suggest importing,
+re-importing, or a "carto import" step; ingestion is automatic on every run.
+
+Hosts/services carto just added or updated:
 ${hostLines || '(none parsed)'}
 
 Overall engagement graph: ${graphSummary(result.graph)}.
 
-Give the single highest-value next action, then at most two alternatives. Be terse
-and terminal-friendly: name the host/IP and an exact command to run. No preamble.`;
+Given that, suggest the single highest-value NEXT enumeration or exploitation action,
+then at most two alternatives. Be terse and terminal-friendly: name the host/IP and an
+exact command to run that works on this Windows host. No preamble.`;
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -108,7 +113,8 @@ and terminal-friendly: name the host/IP and an exact command to run. No preamble
   }
   const json = await res.json();
   const text = (json.content || []).map((b) => b.text).filter(Boolean).join('\n').trim();
-  return { source: `claude:${model}`, text: text || '(no suggestion returned)' };
+  if (!text) throw new Error('empty response'); // fall back to rules for a usable next step
+  return { source: `claude:${model}`, text };
 }
 
 // ── error / unparseable path ──────────────────────────────
