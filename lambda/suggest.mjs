@@ -106,7 +106,9 @@ function lateralFor(os, target) {
 
 function externalForHost(host, dialect, ranSet = new Set()) {
   const ip = host.ip;
-  const sweepCmd = `nmap -sV -p- ${ip} -oX sweep-${octet(ip)}.xml`;
+  // -T4 for speed, --open to cut noise, --stats-every so a long sweep streams
+  // progress to the console instead of looking frozen.
+  const sweepCmd = `nmap -sV -p- -T4 --open --stats-every 15s ${ip} -oX sweep-${octet(ip)}.xml`;
   const ports = (host.ports || []).filter((p) => p && (!p.state || p.state === 'open') && p.number != null);
 
   let out = [];

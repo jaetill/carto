@@ -132,6 +132,8 @@ async function onSubmit(e) {
   running = true;
   runBtn.disabled = true;
   inputEl.disabled = true;
+  let ticks = 0;
+  const runTimer = setInterval(() => { ticks += 1; runBtn.textContent = `Running ${ticks}s`; }, 1000);
   adviceEl.hidden = true;
   adviceEl.innerHTML = '';
   outEl.textContent += `\n$ ${cmd}\n`;
@@ -173,6 +175,8 @@ async function onSubmit(e) {
   } catch (err) {
     outEl.textContent += `\n[error] ${err}\n`;
   } finally {
+    clearInterval(runTimer);
+    runBtn.textContent = 'Run';
     running = false;
     runBtn.disabled = false;
     inputEl.disabled = false;
