@@ -17,6 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { handler } from '../index.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { advise, adviseError } from './lib/advisor.mjs';
+import { storeGet, storePut } from '../store.mjs';
 
 const PORT = Number(process.env.CARTO_LOCAL_PORT || 8787);
 const HOST = '127.0.0.1';
@@ -116,6 +117,14 @@ async function handleExec(req, res) {
   } catch (e) {
     payload.error = e.message;
   }
+  // Record the command so suggestions can advance past what's already been run.
+  try {
+    const rkey = `engagements/${engagement}/ran.json`;
+    const ran = (await storeGet(rkey)) || [];
+    ran.push({ cmd, ts: Date.now() });
+    await storePut(rkey, ran.slice(-500));
+  } catch { /* non-fatal */ }
+
   res.write(`\n${RESULT_MARK}${JSON.stringify(payload)}`);
   res.end();
 }

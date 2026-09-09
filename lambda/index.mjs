@@ -135,7 +135,8 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     if (method === 'GET' && suggMatch) {
       const data = await getSuggestData(suggMatch[1]);
       const from = event.queryStringParameters?.from || 'local';
-      return respond(200, buildSuggestions(data, from));
+      const ran = (await storeGet(`engagements/${suggMatch[1]}/ran.json`)) || [];
+      return respond(200, buildSuggestions(data, from, { ran }));
     }
 
     // ── Graph: attack paths ───────────────────────────────

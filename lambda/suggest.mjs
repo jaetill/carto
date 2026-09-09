@@ -18,6 +18,9 @@
 
 const LOCAL_OS = process.platform === 'win32' ? 'windows' : 'linux';
 const octet = (ip) => (ip || '').split('.').pop() || 'host';
+// Normalize a command for "have I run this?" comparison: drop the -oX/-oN/-oG/-oA
+// output-file argument (which varies) and collapse whitespace/case.
+const normalizeCmd = (c) => String(c || '').replace(/\s*-o[XNGA]\s+\S+/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const slash24 = (ip) => (ip || '').split('.').slice(0, 3).join('.');
 const normOs = (os) => (/win/i.test(os || '') ? 'windows' : /lin|nix|unix|mac|darwin/i.test(os || '') ? 'linux' : 'unknown');
 
@@ -101,24 +104,31 @@ function lateralFor(os, target) {
   return { cmd: `for p in ${plist}; do (echo >/dev/tcp/${ip}/$p) 2>/dev/null && echo ${ip}:$p open; done`, why: `TCP reach-check ${ip} from this foothold`, weight: 40, ip };
 }
 
-function externalForHost(host, dialect) {
+function externalForHost(host, dialect, ranSet = new Set()) {
   const ip = host.ip;
+  const sweepCmd = `nmap -sV -p- ${ip} -oX sweep-${octet(ip)}.xml`;
   const ports = (host.ports || []).filter((p) => p && (!p.state || p.state === 'open') && p.number != null);
+
+  let out = [];
   if (!ports.length) {
-    return [{ cmd: `nmap -p- -sV ${ip} -oX sweep-${octet(ip)}.xml`, why: 'Host up but no open ports recorded — full TCP sweep', weight: 40 }];
-  }
-  const out = [];
-  const seen = new Set();
-  for (const p of ports) {
-    const svc = (p.service || '').toLowerCase();
-    const m = EXTERNAL.find((mv) => mv.test(svc, p.number));
-    if (m && !seen.has(m.why)) {
-      seen.add(m.why);
-      out.push({ cmd: (m[dialect] || m.windows)(ip, p.number), why: m.why, weight: m.weight, port: p.number });
+    out = [{ cmd: sweepCmd, why: 'Host up but no open ports recorded — full TCP sweep', weight: 40 }];
+  } else {
+    const seen = new Set();
+    for (const p of ports) {
+      const svc = (p.service || '').toLowerCase();
+      const m = EXTERNAL.find((mv) => mv.test(svc, p.number));
+      if (m && !seen.has(m.why)) {
+        seen.add(m.why);
+        out.push({ cmd: (m[dialect] || m.windows)(ip, p.number), why: m.why, weight: m.weight, port: p.number });
+      }
     }
   }
-  if (!out.length) out.push({ cmd: `nmap -sV -p- ${ip} -oX sweep-${octet(ip)}.xml`, why: 'Open ports, no known service move — deepen the scan', weight: 35 });
-  return out.sort((a, b) => b.weight - a.weight);
+  // Drop commands already run, then advance to a full sweep if the obvious moves are done.
+  out = out.filter((c) => !ranSet.has(normalizeCmd(c.cmd))).sort((a, b) => b.weight - a.weight);
+  if (!out.length && !ranSet.has(normalizeCmd(sweepCmd))) {
+    out = [{ cmd: sweepCmd, why: 'Known service moves done — full TCP sweep for more', weight: 35 }];
+  }
+  return out;
 }
 
 function diversify(all, topN) {
@@ -150,16 +160,18 @@ export function listContexts(hosts) {
 }
 
 // Main entry. `from` is 'local' or a compromised host's IP.
-export function buildSuggestions(data, from = 'local', topN = 5) {
+export function buildSuggestions(data, from = 'local', opts = {}) {
   const hosts = (data && data.hosts) || [];
   const edges = (data && data.edges) || [];
+  const topN = opts.topN || 5;
+  const ranSet = new Set((opts.ran || []).map((r) => normalizeCmd(typeof r === 'string' ? r : r.cmd)));
   const contexts = listContexts(hosts);
 
   if (from === 'local') {
     const perHost = {};
     const all = [];
     for (const h of hosts) {
-      const s = externalForHost(h, LOCAL_OS);
+      const s = externalForHost(h, LOCAL_OS, ranSet);
       perHost[h.ip] = s;
       for (const c of s) all.push({ ...c, ip: h.ip, hostname: h.hostname || '' });
     }
@@ -171,11 +183,19 @@ export function buildSuggestions(data, from = 'local', topN = 5) {
   if (!fh) return { from, os: 'unknown', runsInConsole: false, contexts, topCommands: [], perHost: {}, onHost: [], error: 'foothold not found' };
 
   const fos = normOs(fh.osFamily);
-  const onHost = (ONHOST[fos] || ONHOST.unknown).map((c) => ({ ...c, ip: fh.ip })).sort((a, b) => b.weight - a.weight);
+  const onHost = (ONHOST[fos] || ONHOST.unknown)
+    .map((c) => ({ ...c, ip: fh.ip }))
+    .filter((c) => !ranSet.has(normalizeCmd(c.cmd)))
+    .sort((a, b) => b.weight - a.weight);
   const targets = reachableFrom(fh, hosts, edges);
   const perHost = {};
   const lateral = [];
-  for (const t of targets) { const l = lateralFor(fos, t); perHost[t.ip] = [l]; lateral.push(l); }
+  for (const t of targets) {
+    const l = lateralFor(fos, t);
+    if (ranSet.has(normalizeCmd(l.cmd))) continue;
+    perHost[t.ip] = [l];
+    lateral.push(l);
+  }
   lateral.sort((a, b) => b.weight - a.weight);
 
   const top = onHost.slice(0, 3).concat(lateral.slice(0, 2)).slice(0, topN);
