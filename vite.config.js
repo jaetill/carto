@@ -20,6 +20,14 @@ export default defineConfig(({ mode }) => {
 
     base: isStandalone ? './' : '/',
 
+    // Scan artifacts (nmap -oX/-oA, etc.) land in the working dir while you use
+    // the console. Don't let the dev server full-reload the page when they appear.
+    server: {
+      watch: {
+        ignored: ['**/*.xml', '**/*.nmap', '**/*.gnmap', '**/scans/**'],
+      },
+    },
+
     define: isStandalone
       ? { 'import.meta.env.VITE_LOCAL_MODE': 'true' }
       : {},

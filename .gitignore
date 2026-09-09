@@ -3,6 +3,12 @@ dist/
 dist-local/
 .env
 
+# Scan artifacts (nmap -oX/-oA, etc.) written by the console/CLI
+*.xml
+*.nmap
+*.gnmap
+scans/
+
 # Local backend (dev-only): secrets file and the local data store
 lambda/local/.env.local
 lambda/local/data/
