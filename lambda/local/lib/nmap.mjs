@@ -8,6 +8,10 @@ import { XMLParser } from 'fast-xml-parser';
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 
+// Names injected by the local runtime (Docker Desktop, WSL, loopback) that
+// resolve to a real host but aren't its actual hostname — drop them.
+const BOGUS_HOSTNAME = /\.docker\.internal$|^localhost$|^ip6-|^broadcasthost$/i;
+
 export function looksLikeNmapXml(text) {
   return typeof text === 'string' && text.includes('<nmaprun');
 }
@@ -39,9 +43,10 @@ export function parseNmapXml(xml) {
     }
     if (!ip) continue;
 
-    const hostnames = arr(h.hostnames?.hostname);
-    const hostname =
-      hostnames.find((n) => n['@_type'] === 'PTR')?.['@_name'] || hostnames[0]?.['@_name'] || '';
+    const names = arr(h.hostnames?.hostname)
+      .map((n) => ({ name: n['@_name'] || '', type: n['@_type'] }))
+      .filter((n) => n.name && !BOGUS_HOSTNAME.test(n.name));
+    const hostname = (names.find((n) => n.type === 'PTR') || names[0])?.name || '';
 
     const osmatch = arr(h.os?.osmatch)[0];
     const osName = osmatch?.['@_name'] || '';
