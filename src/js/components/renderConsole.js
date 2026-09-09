@@ -23,7 +23,7 @@ export function initConsoleDock() {
   if (!dockEl || built) return;
   built = true;
 
-  dockEl.className = 'flex flex-col border-t border-slate-300 bg-white';
+  dockEl.className = 'flex flex-col border-t border-slate-300 bg-white overflow-hidden min-h-0';
   dockEl.style.flex = '0 0 42%'; // split: ~42% of the main area when shown
 
   // ── header bar ──
@@ -62,13 +62,13 @@ export function initConsoleDock() {
 
   // ── output pane ──
   outEl = document.createElement('pre');
-  outEl.className = 'flex-1 overflow-auto bg-slate-900 text-slate-100 text-xs font-mono p-3 whitespace-pre-wrap';
+  outEl.className = 'flex-1 min-h-0 overflow-auto bg-slate-900 text-slate-100 text-xs font-mono p-3 whitespace-pre-wrap';
   outEl.textContent = 'Ready. Type a command below — e.g.  nmap -sV -p- 192.168.1.194 -oX scan.xml\n';
   dockEl.appendChild(outEl);
 
   // ── advice panel ──
   adviceEl = document.createElement('div');
-  adviceEl.className = 'border-t border-slate-200 bg-white flex-shrink-0';
+  adviceEl.className = 'border-t border-slate-200 bg-white flex-shrink-0 max-h-40 overflow-auto';
   adviceEl.hidden = true;
   dockEl.appendChild(adviceEl);
 
