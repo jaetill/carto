@@ -5,7 +5,7 @@ resource "aws_lambda_function" "cartoapi" {
   function_name = "cartoApi"
   role          = aws_iam_role.cartoapi.arn
   handler       = "index.handler"
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs24.x"
   architectures = ["x86_64"]
   memory_size   = 128
   timeout       = 30
@@ -29,7 +29,7 @@ resource "aws_lambda_function" "feedback" {
   function_name = "carto-feedback"
   role          = aws_iam_role.feedback.arn
   handler       = "feedback.handler"
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs24.x"
   architectures = ["x86_64"]
   memory_size   = 256
   timeout       = 10

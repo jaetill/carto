@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   deploy:
-    environment: production   # ADR-0043: prod deploys wait for maintainer approval
+    environment: production # ADR-0043: prod deploys wait for maintainer approval
     runs-on: ubuntu-latest
     env:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       # ── Frontend build ──────────────────────────────────
@@ -77,18 +77,18 @@ jobs:
             --paths "/index.html" "/callback.html"
 
       # ── Lambda deploy ───────────────────────────────────
-      - name: Ensure Lambda runtime is nodejs22.x
+      - name: Ensure Lambda runtime is nodejs24.x
         run: |
           current=$(aws lambda get-function-configuration --function-name cartoApi --region us-east-2 --query 'Runtime' --output text)
-          if [ "$current" != "nodejs22.x" ]; then
-            echo "Updating cartoApi from $current to nodejs22.x"
+          if [ "$current" != "nodejs24.x" ]; then
+            echo "Updating cartoApi from $current to nodejs24.x"
             aws lambda update-function-configuration \
               --function-name cartoApi \
-              --runtime nodejs22.x \
+              --runtime nodejs24.x \
               --region us-east-2 >/dev/null
             aws lambda wait function-updated --function-name cartoApi --region us-east-2
           else
-            echo "cartoApi already on nodejs22.x"
+            echo "cartoApi already on nodejs24.x"
           fi
 
       - name: Install Lambda dependencies
