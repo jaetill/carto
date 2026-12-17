@@ -1,5 +1,5 @@
 import './feedback.js';
-import { isAuthenticated, startLogin, logout, parseIdToken } from './auth.js';
+import { ensureSession, startLogin, logout, parseIdToken } from './auth.js';
 import { DEBUG_MODE } from './config.js';
 import { loadEngagements } from './data/index.js';
 import { renderSidebar } from './components/renderEngagements.js';
@@ -32,7 +32,7 @@ document.getElementById('new-eng-btn').addEventListener('click', () => {
 
 async function init() {
   // Auth gate
-  if (!isAuthenticated()) {
+  if (!(await ensureSession())) {
     return startLogin();
   }
 
