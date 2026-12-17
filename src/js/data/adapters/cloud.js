@@ -1,9 +1,9 @@
-import { getIdToken } from '../../auth.js';
+import { getFreshIdToken } from '../../auth.js';
 
 const API_URL = 'https://9o7c3668a4.execute-api.us-east-2.amazonaws.com/prod';
 
 export async function apiGet(path) {
-  const token = getIdToken();
+  const token = await getFreshIdToken();
   const res = await fetch(`${API_URL}${path}`, {
     headers: { Authorization: token },
   });
@@ -13,7 +13,7 @@ export async function apiGet(path) {
 }
 
 export async function apiPost(path, body) {
-  const token = getIdToken();
+  const token = await getFreshIdToken();
   const res = await fetch(`${API_URL}${path}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json', Authorization: token },
