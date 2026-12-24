@@ -11,6 +11,7 @@
                     "test": "vitest run --passWithNoTests",
                     "test:watch": "vitest",
                     "test:coverage": "vitest run --coverage",
+                    "test:e2e": "playwright test",
                     "lint": "eslint .",
                     "lint:fix": "eslint . --fix",
                     "format": "prettier --write .",
@@ -26,6 +27,8 @@
                     "@commitlint/cli": "^19.5.0",
                     "@commitlint/config-conventional": "^19.5.0",
                     "@eslint/js": "^9.13.0",
+                    "@playwright/test": "^1.66.1",
+                    "@tailwindcss/vite": "^4.2.1",
                     "@vitest/coverage-v8": "^2.0.0",
                     "eslint": "^9.13.0",
                     "eslint-plugin-import": "^2.31.0",
@@ -36,10 +39,9 @@
                     "husky": "^9.1.0",
                     "lint-staged": "^15.2.0",
                     "prettier": "^3.3.0",
+                    "tailwindcss": "^4.2.1",
                     "vite": "^7.0.0",
                     "vite-plugin-singlefile": "^2.3.0",
-                    "vitest": "^2.0.0",
-                    "@tailwindcss/vite": "^4.2.1",
-                    "tailwindcss": "^4.2.1"
+                    "vitest": "^2.0.0"
           }
 }

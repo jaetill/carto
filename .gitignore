@@ -25,3 +25,7 @@ site/
 *.tfplan
 *.tfstate
 *.tfstate.backup
+
+# Playwright
+playwright-report/
+test-results/
