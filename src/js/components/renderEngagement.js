@@ -2,6 +2,7 @@ import {
   engagements,
   loadEngagements,
   loadEngagementData,
+  refreshEngagementData,
   saveEngagementData,
   loadSnapshots,
   loadImports,
@@ -40,9 +41,14 @@ export async function refreshOpenEngagement() {
 
 window.addEventListener('focus', () => {
   // Scans run from a terminal end while this page is in the background.
+  const before = JSON.stringify(engagements);
   loadEngagements()
-    .then(renderSidebar)
-    .then(refreshOpenEngagement)
+    .then(() => {
+      // Redraw only on a change: the click that focused the window may still be
+      // on its way to a sidebar button.
+      if (JSON.stringify(engagements) !== before) renderSidebar();
+      return refreshOpenEngagement();
+    })
     .catch(() => {});
 });
 
@@ -72,15 +78,7 @@ export async function renderEngagement(engagementId) {
 
   refreshOpen = async () => {
     const before = JSON.stringify([data, imports]);
-    // One at a time, each applied as soon as it arrives: a save compares against
-    // the last load, so the page must never lag behind it.
-    const newImports = await loadImports(engagementId);
-    imports.splice(0, imports.length, ...newImports);
-    const newData = await loadEngagementData(engagementId);
-    // Open host and credential views hold these same objects: update them in place.
-    const known = new Map(data.hosts.map((h) => [h.id, h]));
-    newData.hosts = newData.hosts.map((h) => Object.assign(known.get(h.id) || {}, h));
-    Object.assign(data, newData);
+    await refreshEngagementData(engagementId, data, () => imports);
     if (JSON.stringify([data, imports]) === before) return;
 
     const showing = document.getElementById('engagement-tabs');

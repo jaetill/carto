@@ -50,6 +50,17 @@ describe('ingest', () => {
     expect(api.data.hosts[0]).toMatchObject({ id: 'host-10.0.0.5', status: 'compromised' });
   });
 
+  it('keeps both records when two hosts share an address', async () => {
+    const api = memoryApi({
+      hosts: [
+        { id: 'a', ip: '10.0.0.5' },
+        { id: 'b', ip: '10.0.0.5' },
+      ],
+    });
+    await ingest({ text: scan(host('10.0.0.5', 'up')), engagement: 'acme', api });
+    expect(api.data.hosts.map((h) => h.id)).toEqual(['a', 'b']);
+  });
+
   it('ignores addresses nmap reports as down', async () => {
     const api = memoryApi();
     const text = scan(host('10.0.0.5', 'up'), host('10.0.0.6', 'down'));

@@ -51,7 +51,8 @@ Options:
   -n, --name <name>       Create the engagement with this name if missing
   -h, --help
 
-The command runs normally (live output). On exit, carto ingests what it can and
+The command must be a program (nmap, nxc, …), not a shell built-in or pipeline.
+It runs normally (live output). On exit, carto ingests what it can and
 prints a next step. Set ANTHROPIC_API_KEY for Claude-powered advice; otherwise a
 rule-based next step is shown.`;
 
@@ -95,9 +96,12 @@ async function main() {
     process.exit(args.help ? 0 : 1);
   }
 
-  const commandLine = args.cmd.join(' ');
+  // Only for recognizing the tool and for display; it is never run.
+  const commandLine = args.cmd.map((a) => (/[\s"]|^$/.test(a) ? JSON.stringify(a) : a)).join(' ');
   const startedAt = Date.now();
-  const child = spawn(commandLine, { shell: true, stdio: ['inherit', 'pipe', 'pipe'] });
+  // No shell: it would split quoted arguments again and act on any & or ; in them.
+  const [program, ...rest] = args.cmd;
+  const child = spawn(program, rest, { stdio: ['inherit', 'pipe', 'pipe'] });
 
   let stdout = '';
   child.stdout.on('data', (c) => {

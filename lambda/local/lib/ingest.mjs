@@ -20,6 +20,7 @@ import { detectTool } from './detect.mjs';
 // Merge scanned hosts into the engagement's host list, keyed by IP so a re-scan
 // updates in place. Existing ids + status (e.g. 'compromised') are preserved.
 function mergeHosts(engagementId, existing, scanned) {
+  const hosts = [...existing];
   const byIp = new Map(existing.map((h) => [h.ip, h]));
   let added = 0;
   let updated = 0;
@@ -31,7 +32,7 @@ function mergeHosts(engagementId, existing, scanned) {
       prev.osFamily = s.osFamily && s.osFamily !== 'unknown' ? s.osFamily : prev.osFamily;
       updated++;
     } else {
-      byIp.set(s.ip, {
+      const host = {
         // The graph keys hosts by id alone, and private addresses repeat between
         // engagements, so the id has to name the engagement too.
         id: `host-${engagementId}-${s.ip}`,
@@ -42,11 +43,13 @@ function mergeHosts(engagementId, existing, scanned) {
         status: 'observed',
         notes: '',
         createdAt: Date.now(),
-      });
+      };
+      hosts.push(host);
+      byIp.set(s.ip, host);
       added++;
     }
   }
-  return { hosts: [...byIp.values()], added, updated };
+  return { hosts, added, updated };
 }
 
 export async function ingest(event) {

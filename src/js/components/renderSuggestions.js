@@ -10,6 +10,7 @@
 // shell on that box — carto can't execute them — so they're copy-only.
 
 import { API_BASE } from '../config.js';
+
 import { pasteToConsole } from './renderConsole.js';
 
 async function fetchSuggestions(engagementId, from) {
@@ -19,7 +20,7 @@ async function fetchSuggestions(engagementId, from) {
   return res.json();
 }
 
-let engRef = null;  // { container, engagementId, from }
+let engRef = null; // { container, engagementId, from }
 let hostRef = null; // { container, ip, engagementId, status }
 
 export function refreshSuggestions() {
@@ -34,12 +35,19 @@ export function refreshSuggestions() {
 function copyBtn(text) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'flex-shrink-0 text-xs px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-100';
+  b.className =
+    'flex-shrink-0 text-xs px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-100';
   b.textContent = 'copy';
   b.title = 'Copy command';
   b.onclick = () => {
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => { b.textContent = 'copied'; setTimeout(() => (b.textContent = 'copy'), 1200); }).catch(() => {});
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          b.textContent = 'copied';
+          return setTimeout(() => (b.textContent = 'copy'), 1200);
+        })
+        .catch(() => {});
     }
   };
   return b;
@@ -53,7 +61,8 @@ function cmdRow(item, { console: showConsole }) {
   left.className = 'flex-1 min-w-0';
   const why = document.createElement('div');
   why.className = 'text-xs text-slate-500';
-  why.textContent = item.why + (item.ip ? `  ·  ${item.ip}${item.hostname ? ` (${item.hostname})` : ''}` : '');
+  why.textContent =
+    item.why + (item.ip ? `  ·  ${item.ip}${item.hostname ? ` (${item.hostname})` : ''}` : '');
   const cmd = document.createElement('code');
   cmd.className = 'block text-xs font-mono text-slate-800 break-all mt-0.5';
   cmd.textContent = item.cmd;
@@ -135,7 +144,7 @@ export async function renderEngagementSuggestions(container, engagementId, from 
   }
 
   sel.innerHTML = '';
-  for (const c of (data.contexts || [{ id: 'local', label: 'local (this PC)' }])) {
+  for (const c of data.contexts || [{ id: 'local', label: 'local (this PC)' }]) {
     const o = document.createElement('option');
     o.value = c.id;
     o.textContent = c.label;
@@ -169,7 +178,9 @@ export async function renderEngagementSuggestions(container, engagementId, from 
     for (const c of data.onHost) s._body.appendChild(cmdRow(c, { console: false }));
     body.appendChild(s);
   }
-  const reach = Object.entries(data.perHost || {}).flatMap(([ip, list]) => (list || []).map((c) => ({ ...c, ip })));
+  const reach = Object.entries(data.perHost || {}).flatMap(([ip, list]) =>
+    (list || []).map((c) => ({ ...c, ip })),
+  );
   if (reach.length) {
     const s = section('Reachable from here', `${reach.length} host(s) in reach`);
     for (const c of reach) s._body.appendChild(cmdRow(c, { console: false }));
@@ -211,10 +222,12 @@ export async function renderHostSuggestions(container, ip, engagementId, status)
     const data = await fetchSuggestions(engagementId, from);
     body.className = '';
     body.innerHTML = '';
-    const list = compromised ? (data.onHost || []) : ((data.perHost && data.perHost[ip]) || []);
+    const list = compromised ? data.onHost || [] : (data.perHost && data.perHost[ip]) || [];
     if (!list.length) {
       body.className = 'text-xs text-slate-400';
-      body.textContent = compromised ? 'No foothold commands for this OS.' : 'No specific commands for this host.';
+      body.textContent = compromised
+        ? 'No foothold commands for this OS.'
+        : 'No specific commands for this host.';
       return;
     }
     for (const c of list) body.appendChild(cmdRow(c, { console: !compromised }));

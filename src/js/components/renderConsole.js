@@ -127,6 +127,8 @@ export function pasteToConsole(cmd) {
   if (!built) initConsoleDock();
   toggleConsole(true);
   if (inputEl) {
+    // The command belongs to the engagement on screen, not to the last one used.
+    if (!running) selEl.value = currentEngagementId;
     inputEl.value = cmd;
     inputEl.focus();
   }
