@@ -1,10 +1,21 @@
 import { defineConfig } from 'vitest/config';
+import { resolve } from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 // Vitest configuration per platform ADR-0004 — tiered coverage thresholds.
 // The project's existing tests live at tests/*.test.js and use happy-dom.
 // Default behavior preserves what the project already has.
 
 export default defineConfig({
+  resolve: {
+    // neo4j-driver is installed in lambda/, not in the root node_modules.
+    // The stub lets Vite resolve the import path; vi.mock() overrides it at test time.
+    alias: {
+      'neo4j-driver': resolve(__dirname, 'tests/stubs/neo4j-driver.mjs'),
+    },
+  },
   test: {
     environment: 'happy-dom',
     globals: true,

@@ -17,6 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { handler } from '../index.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { advise, adviseError } from './lib/advisor.mjs';
+import { requestAllowed } from './lib/request-guard.mjs';
 import { storeGet, storePut } from '../store.mjs';
 
 const PORT = Number(process.env.CARTO_LOCAL_PORT || 8787);
@@ -35,7 +36,10 @@ const CORS = {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 25e6) req.destroy(); });
+    req.on('data', (c) => {
+      data += c;
+      if (data.length > 25e6) req.destroy();
+    });
     req.on('end', () => resolve(data || null));
     req.on('error', reject);
   });
@@ -46,16 +50,7 @@ function readBody(req) {
 // streams its output back to the browser, then ingests + advises. Safe only
 // because this server binds to 127.0.0.1 (single user). Guardrails:
 //   • loopback bind (never expose this server on a LAN),
-//   • Origin check so a drive-by web page can't POST a command here.
-
-function originAllowed(req) {
-  const o = req.headers.origin;
-  if (!o) return true; // curl / local CLI tools send no Origin
-  try {
-    const u = new URL(o);
-    return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
-  } catch { return false; }
-}
+//   • requestAllowed() rejects other web sites before any route runs.
 
 // Pull an `-oX <file>` target (not '-') out of a command, if present.
 function execOutputXmlFile(cmd) {
@@ -66,13 +61,15 @@ function execOutputXmlFile(cmd) {
 const RESULT_MARK = 'CARTO_RESULT';
 
 async function handleExec(req, res) {
-  if (!originAllowed(req)) {
-    res.writeHead(403, { 'Content-Type': 'application/json', ...CORS });
-    return res.end(JSON.stringify({ error: 'forbidden origin' }));
-  }
   const raw = await readBody(req);
-  let cmd, engagement = 'home', name;
-  try { ({ cmd, engagement = 'home', name } = JSON.parse(raw || '{}')); } catch { cmd = null; }
+  let cmd,
+    engagement = 'home',
+    name;
+  try {
+    ({ cmd, engagement = 'home', name } = JSON.parse(raw || '{}'));
+  } catch {
+    cmd = null;
+  }
   if (!cmd || typeof cmd !== 'string') {
     res.writeHead(400, { 'Content-Type': 'application/json', ...CORS });
     return res.end(JSON.stringify({ error: 'cmd (string) required' }));
@@ -85,34 +82,72 @@ async function handleExec(req, res) {
     ...CORS,
   });
 
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true });
-  let stdout = '', stderr = '';
-  child.stdout.on('data', (c) => { const s = c.toString(); stdout += s; res.write(s); });
-  child.stderr.on('data', (c) => { const s = c.toString(); stderr += s; res.write(s); });
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], {
+    windowsHide: true,
+  });
+  let stdout = '',
+    stderr = '';
+  child.stdout.on('data', (c) => {
+    const s = c.toString();
+    stdout += s;
+    res.write(s);
+  });
+  child.stderr.on('data', (c) => {
+    const s = c.toString();
+    stderr += s;
+    res.write(s);
+  });
 
   const exitCode = await new Promise((resolve) => {
     child.on('close', resolve);
-    child.on('error', (e) => { res.write(`\n[carto] failed to start: ${e.message}\n`); resolve(-1); });
+    child.on('error', (e) => {
+      res.write(`\n[carto] failed to start: ${e.message}\n`);
+      resolve(-1);
+    });
   });
 
   // Parse an -oX file if one was written, else the captured stdout.
   const xmlFile = execOutputXmlFile(cmd);
-  let text = stdout, sourceFile;
-  if (xmlFile) { try { text = await readFile(xmlFile, 'utf8'); sourceFile = xmlFile; } catch { /* not written */ } }
+  let text = stdout,
+    sourceFile;
+  if (xmlFile) {
+    try {
+      text = await readFile(xmlFile, 'utf8');
+      sourceFile = xmlFile;
+    } catch {
+      /* not written */
+    }
+  }
 
   const payload = { exitCode };
   try {
-    const result = await ingest({ command: cmd, text, sourceFile, exitCode, engagement, engagementName: name });
+    const result = await ingest({
+      command: cmd,
+      text,
+      sourceFile,
+      exitCode,
+      engagement,
+      engagementName: name,
+    });
     payload.result = {
-      ingested: result.ingested, reason: result.reason, tool: result.tool,
-      engagement: result.engagement, added: result.added, updated: result.updated,
-      summary: result.summary, graphWarning: result.graphWarning,
+      ingested: result.ingested,
+      reason: result.reason,
+      tool: result.tool,
+      engagement: result.engagement,
+      added: result.added,
+      updated: result.updated,
+      summary: result.summary,
+      graphWarning: result.graphWarning,
     };
     if (result.ingested) {
       payload.advice = await advise({ result, event: { command: cmd } });
     } else {
       // Command failed or wasn't a recognized scan — let Claude read the error.
-      payload.advice = await adviseError({ command: cmd, exitCode, output: `${stdout}\n${stderr}` });
+      payload.advice = await adviseError({
+        command: cmd,
+        exitCode,
+        output: `${stdout}\n${stderr}`,
+      });
     }
   } catch (e) {
     payload.error = e.message;
@@ -123,7 +158,9 @@ async function handleExec(req, res) {
     const ran = (await storeGet(rkey)) || [];
     ran.push({ cmd, ts: Date.now() });
     await storePut(rkey, ran.slice(-500));
-  } catch { /* non-fatal */ }
+  } catch {
+    /* non-fatal */
+  }
 
   res.write(`\n${RESULT_MARK}${JSON.stringify(payload)}`);
   res.end();
@@ -142,6 +179,10 @@ function toEvent(req, body) {
 }
 
 const server = createServer(async (req, res) => {
+  if (!requestAllowed(req.headers)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'forbidden origin' }));
+  }
   if (req.method === 'OPTIONS') {
     res.writeHead(204, CORS);
     return res.end();
@@ -152,7 +193,9 @@ const server = createServer(async (req, res) => {
   // Neo4j, add a separate /ready route.
   if (req.method === 'GET' && req.url.split('?')[0] === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
-    return res.end(JSON.stringify({ ok: true, service: 'carto-local-api', ts: new Date().toISOString() }));
+    return res.end(
+      JSON.stringify({ ok: true, service: 'carto-local-api', ts: new Date().toISOString() }),
+    );
   }
   // Command console — streams output live, then ingests + advises.
   if (req.method === 'POST' && req.url.split('?')[0] === '/exec') {
@@ -172,6 +215,6 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`carto local API → http://${HOST}:${PORT}`);
-  console.log(`  data dir : ${process.env.CARTO_DATA_DIR || '(unset — WILL HIT S3!)'}`);
+  console.log(`  data dir : ${process.env.CARTO_DATA_DIR || '(unset — nothing can be saved)'}`);
   console.log(`  neo4j    : ${process.env.NEO4J_URI || '(unset)'}`);
 });

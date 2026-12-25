@@ -1,6 +1,6 @@
 // nmap.mjs — Nmap XML → carto shapes.
 //
-// Parsed with fast-xml-parser (bundled in lambda/node_modules) — no browser DOM.
+// Parsed with fast-xml-parser (a dependency of lambda/package.json) — no browser DOM.
 // Output matches what carto's sync engine expects:
 //   host: { id, ip, hostname, os, osFamily, status, ports:[{port,protocol,state,service,version}] }
 
@@ -32,7 +32,8 @@ export function parseNmapXml(xml) {
   });
   const doc = parser.parse(xml);
   const run = doc.nmaprun;
-  if (!run) throw new Error('Not Nmap XML — missing <nmaprun>. (Use `nmap -oX -` or `-oX <file>`.)');
+  if (!run)
+    throw new Error('Not Nmap XML — missing <nmaprun>. (Use `nmap -oX -` or `-oX <file>`.)');
 
   const hosts = [];
   for (const h of arr(run.host)) {

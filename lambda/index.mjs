@@ -15,7 +15,13 @@
 
 import { Sentry } from './lib/sentry.mjs';
 import { storeGet, storePut } from './store.mjs';
-import { getTopology, getAttackPaths, addAttackPath, removeAttackPath, getSuggestData } from './graph.mjs';
+import {
+  getTopology,
+  getAttackPaths,
+  addAttackPath,
+  removeAttackPath,
+  getSuggestData,
+} from './graph.mjs';
 import { buildSuggestions } from './suggest.mjs';
 import { afterDataSave, afterSnapshotSave, afterImportSave, syncEngagementFull } from './sync.mjs';
 
@@ -45,7 +51,7 @@ async function graphSync(label, fn) {
 
 // ── Handler ───────────────────────────────────────────────
 
-export const handler = Sentry.wrapHandler(async (event, context) => {
+export const handler = Sentry.wrapHandler(async (event) => {
   const method = event.httpMethod;
   const path = event.path;
 
@@ -178,6 +184,6 @@ export const handler = Sentry.wrapHandler(async (event, context) => {
     return respond(404, { error: 'Not found' });
   } catch (e) {
     console.error(e);
-    return respond(500, { error: e.message });
+    return respond(500, { error: 'internal_error' });
   }
 });
