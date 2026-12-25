@@ -10,13 +10,9 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   resolve: {
-    // Lambda packages not installed in root node_modules (runtime-provided or lambda-only).
-    // Stubs let Vite resolve the import paths; vi.mock() factories override them at test time.
+    // neo4j-driver is installed in lambda/, not in the root node_modules.
+    // The stub lets Vite resolve the import path; vi.mock() overrides it at test time.
     alias: {
-      '@aws-sdk/client-secrets-manager': resolve(
-        __dirname,
-        'tests/stubs/aws-sdk-client-secrets-manager.mjs',
-      ),
       'neo4j-driver': resolve(__dirname, 'tests/stubs/neo4j-driver.mjs'),
     },
   },

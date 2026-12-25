@@ -11,13 +11,16 @@
  *   3. deploy.yml passes VITE_SENTRY_DSN / VITE_DEPLOY_ENV / VITE_RELEASE_VERSION at build time.
  */
 
-import * as Sentry from '@sentry/browser';
+// The SDK is imported lazily and only when a DSN is configured, so local dev
+// (no DSN) neither loads nor requires @sentry/browser. Production build sets
+// VITE_SENTRY_DSN, so the import resolves and init runs exactly as before.
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;
 const environment = import.meta.env.VITE_DEPLOY_ENV ?? 'production';
 const release = import.meta.env.VITE_RELEASE_VERSION;
 
 if (dsn) {
+  const Sentry = await import('@sentry/browser');
   Sentry.init({
     dsn,
     environment,

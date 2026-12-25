@@ -1,21 +1,72 @@
-import { engagements, loadEngagementData, saveEngagementData, loadSnapshots, saveSnapshots, loadImports, saveImports, newHost, newNote, newImport, saveEngagements } from '../data/index.js';
-import { detectFileType, parseNmap, parseMetasploit, parseNessus, parseNuciei, parseSharpHound, parseGhostwriter, checkParseQuality } from '../data/parsers.js';
+import {
+  engagements,
+  loadEngagements,
+  loadEngagementData,
+  refreshEngagementData,
+  saveEngagementData,
+  loadSnapshots,
+  loadImports,
+  saveImports,
+  newHost,
+  newNote,
+  newImport,
+  saveEngagements,
+} from '../data/index.js';
+import {
+  detectFileType,
+  parseNmap,
+  parseMetasploit,
+  parseNessus,
+  parseNuciei,
+  parseSharpHound,
+  parseGhostwriter,
+  checkParseQuality,
+} from '../data/parsers.js';
 import { btn } from '../ui/elements.js';
 import { toastSuccess, toastError } from '../ui/toast.js';
-import { renderSidebar } from './renderEngagements.js';
 import { triggerGraphSync } from '../data/graph.js';
+
+import { renderSidebar } from './renderEngagements.js';
 import { renderCredentialsTab } from './renderCredentials.js';
 
+// Set while an engagement is open; see refreshOpenEngagement.
+let refreshOpen = null;
+
+/**
+ * Shows what a scan saved behind the page's back.
+ */
+export async function refreshOpenEngagement() {
+  await refreshOpen?.();
+}
+
+window.addEventListener('focus', () => {
+  // Scans run from a terminal end while this page is in the background.
+  const before = JSON.stringify(engagements);
+  loadEngagements()
+    .then(() => {
+      // Redraw only on a change: the click that focused the window may still be
+      // on its way to a sidebar button.
+      if (JSON.stringify(engagements) !== before) renderSidebar();
+      return refreshOpenEngagement();
+    })
+    .catch(() => {});
+});
+
 export async function renderEngagement(engagementId) {
+  refreshOpen = null;
   const container = document.getElementById('app-content');
   container.innerHTML = '<p class="text-slate-400 text-sm text-center py-12">Loading…</p>';
 
-  const eng = engagements.find(e => e.id === engagementId);
-  if (!eng) { container.innerHTML = '<p class="text-slate-400 text-sm text-center py-12">Engagement not found.</p>'; return; }
+  const eng = engagements.find((e) => e.id === engagementId);
+  if (!eng) {
+    container.innerHTML =
+      '<p class="text-slate-400 text-sm text-center py-12">Engagement not found.</p>';
+    return;
+  }
 
-  let data      = await loadEngagementData(engagementId);
+  let data = await loadEngagementData(engagementId);
   let snapshots = await loadSnapshots(engagementId);
-  let imports   = await loadImports(engagementId);
+  let imports = await loadImports(engagementId);
 
   // Subnet collapse state — null means "not yet initialized"
   let collapsedSubnets = null;
@@ -24,6 +75,18 @@ export async function renderEngagement(engagementId) {
   let activeTab = 'overview'; // 'overview' | 'analytics' | 'credentials' | 'topology' | 'pathing' | 'ingest-errors'
 
   render();
+
+  refreshOpen = async () => {
+    const before = JSON.stringify([data, imports]);
+    await refreshEngagementData(engagementId, data, () => imports);
+    if (JSON.stringify([data, imports]) === before) return;
+
+    const showing = document.getElementById('engagement-tabs');
+    const typing = [...container.querySelectorAll('input, textarea')].some(
+      (el) => el.value !== el.defaultValue,
+    );
+    if (showing && !typing) render();
+  };
 
   function render() {
     container.innerHTML = '';
@@ -39,19 +102,26 @@ export async function renderEngagement(engagementId) {
 
     // ── Tab bar ───────────────────────────────────────────
     const tabBar = document.createElement('div');
+    tabBar.id = 'engagement-tabs';
     tabBar.className = 'flex items-center gap-1 mb-6 border-b border-slate-200';
 
     const ingestErrors = snapshots
-      .map(snap => ({ snap, check: checkParseQuality(snap) }))
+      .map((snap) => ({ snap, check: checkParseQuality(snap) }))
       .filter(({ check }) => !check.ok);
 
     const tabs = [
-      { id: 'overview',      label: 'Overview' },
-      { id: 'analytics',     label: 'Analytics' },
-      { id: 'credentials',   label: `Credentials${(data.credentials||[]).length > 0 ? ` (${data.credentials.length})` : ''}` },
-      { id: 'topology',      label: 'Topology' },
-      { id: 'pathing',       label: 'Attack Path' },
-      { id: 'ingest-errors', label: ingestErrors.length > 0 ? `Ingest Errors (${ingestErrors.length})` : 'Ingest Errors' },
+      { id: 'overview', label: 'Overview' },
+      { id: 'analytics', label: 'Analytics' },
+      {
+        id: 'credentials',
+        label: `Credentials${(data.credentials || []).length > 0 ? ` (${data.credentials.length})` : ''}`,
+      },
+      { id: 'topology', label: 'Topology' },
+      { id: 'pathing', label: 'Attack Path' },
+      {
+        id: 'ingest-errors',
+        label: ingestErrors.length > 0 ? `Ingest Errors (${ingestErrors.length})` : 'Ingest Errors',
+      },
     ];
 
     tabs.forEach(({ id, label }) => {
@@ -95,7 +165,9 @@ export async function renderEngagement(engagementId) {
     // ── Tab content ───────────────────────────────────────
     if (activeTab === 'analytics') {
       renderAnalyticsTab(container, data.hosts, snapshots, (hostId) =>
-        import('./renderHost.js').then(r => r.renderHost(engagementId, hostId, data, snapshots, render, imports))
+        import('./renderHost.js').then((r) =>
+          r.renderHost(engagementId, hostId, data, snapshots, render, imports),
+        ),
       );
       return;
     }
@@ -103,13 +175,19 @@ export async function renderEngagement(engagementId) {
     if (activeTab === 'topology') {
       const topologyContainer = document.createElement('div');
       container.appendChild(topologyContainer);
-      import('./renderTopology.js').then(m =>
+      import('./renderTopology.js').then((m) =>
         m.renderTopology(
           engagementId,
           topologyContainer,
-          (hostId) => import('./renderHost.js').then(r => r.renderHost(engagementId, hostId, data, snapshots, render, imports)),
-          (userId) => import('./renderUser.js').then(r => r.renderUser(engagementId, userId, data, snapshots, render)),
-        )
+          (hostId) =>
+            import('./renderHost.js').then((r) =>
+              r.renderHost(engagementId, hostId, data, snapshots, render, imports),
+            ),
+          (userId) =>
+            import('./renderUser.js').then((r) =>
+              r.renderUser(engagementId, userId, data, snapshots, render),
+            ),
+        ),
       );
       return;
     }
@@ -117,12 +195,10 @@ export async function renderEngagement(engagementId) {
     if (activeTab === 'credentials') {
       const credContainer = document.createElement('div');
       container.appendChild(credContainer);
-      renderCredentialsTab(
-        credContainer,
-        engagementId,
-        data,
-        data.hosts,
-        (hostId) => import('./renderHost.js').then(r => r.renderHost(engagementId, hostId, data, snapshots, render, imports))
+      renderCredentialsTab(credContainer, engagementId, data, data.hosts, (hostId) =>
+        import('./renderHost.js').then((r) =>
+          r.renderHost(engagementId, hostId, data, snapshots, render, imports),
+        ),
       );
       return;
     }
@@ -130,16 +206,25 @@ export async function renderEngagement(engagementId) {
     if (activeTab === 'pathing') {
       const pathingContainer = document.createElement('div');
       container.appendChild(pathingContainer);
-      import('./renderPathing.js').then(m => m.renderPathing(engagementId, pathingContainer));
+      import('./renderPathing.js').then((m) => m.renderPathing(engagementId, pathingContainer));
       return;
     }
 
     if (activeTab === 'ingest-errors') {
       renderIngestErrorsTab(container, ingestErrors, data.hosts, (hostId) =>
-        import('./renderHost.js').then(r => r.renderHost(engagementId, hostId, data, snapshots, render, imports))
+        import('./renderHost.js').then((r) =>
+          r.renderHost(engagementId, hostId, data, snapshots, render, imports),
+        ),
       );
       return;
     }
+
+    // ── Suggested next steps (rollup, above the host table) ──
+    const suggWrap = document.createElement('div');
+    container.appendChild(suggWrap);
+    import('./renderSuggestions.js').then((m) =>
+      m.renderEngagementSuggestions(suggWrap, engagementId),
+    );
 
     // ── Two-column layout ─────────────────────────────────
     const cols = document.createElement('div');
@@ -184,7 +269,8 @@ export async function renderEngagement(engagementId) {
       }
 
       const table = document.createElement('table');
-      table.className = 'w-full text-sm bg-white rounded-xl border border-slate-100 overflow-hidden';
+      table.className =
+        'w-full text-sm bg-white rounded-xl border border-slate-100 overflow-hidden';
 
       const thead = document.createElement('thead');
       thead.innerHTML = `<tr class="border-b border-slate-100">
@@ -199,16 +285,20 @@ export async function renderEngagement(engagementId) {
 
       const tbody = document.createElement('tbody');
 
-      subnetKeys.forEach(subnet => {
+      subnetKeys.forEach((subnet) => {
         const hosts = grouped.get(subnet);
         const isCollapsed = collapsedSubnets.has(subnet);
         const compromisedCount = hosts.filter(({ host }) => host.status === 'compromised').length;
-        const snapTotal = hosts.reduce((n, { host }) => n + snapshots.filter(s => s.hostId === host.id).length, 0);
+        const snapTotal = hosts.reduce(
+          (n, { host }) => n + snapshots.filter((s) => s.hostId === host.id).length,
+          0,
+        );
 
         // Subnet header row
         if (subnetKeys.length > 1) {
           const subnetRow = document.createElement('tr');
-          subnetRow.className = 'bg-slate-50 border-b border-slate-200 cursor-pointer select-none hover:bg-slate-100 transition-colors';
+          subnetRow.className =
+            'bg-slate-50 border-b border-slate-200 cursor-pointer select-none hover:bg-slate-100 transition-colors';
           subnetRow.onclick = () => {
             if (isCollapsed) collapsedSubnets.delete(subnet);
             else collapsedSubnets.add(subnet);
@@ -228,13 +318,14 @@ export async function renderEngagement(engagementId) {
         // Host rows
         if (!isCollapsed) {
           hosts.forEach(({ host, displayIp }) => {
-            const snapCount = snapshots.filter(s => s.hostId === host.id).length;
+            const snapCount = snapshots.filter((s) => s.hostId === host.id).length;
             const isAlt = displayIp !== host.ip;
             const ipCell = isAlt
               ? `<span class="font-mono text-xs font-semibold text-slate-700">${displayIp}</span><span class="ml-1 text-slate-400 text-xs font-mono">(${host.ip})</span>`
               : `<span class="font-mono text-xs font-semibold text-slate-700">${displayIp || '—'}</span>`;
             const tr = document.createElement('tr');
-            tr.className = 'border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors';
+            tr.className =
+              'border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors';
             tr.innerHTML = `
               <td class="px-3 py-2.5"></td>
               <td class="px-4 py-2.5">${ipCell}</td>
@@ -243,7 +334,10 @@ export async function renderEngagement(engagementId) {
               <td class="px-4 py-2.5"><span class="badge badge-${host.status}">${host.status}</span></td>
               <td class="px-4 py-2.5 text-right text-xs text-slate-400">${snapCount || '—'}</td>
             `;
-            tr.onclick = () => import('./renderHost.js').then(m => m.renderHost(engagementId, host.id, data, snapshots, render, imports));
+            tr.onclick = () =>
+              import('./renderHost.js').then((m) =>
+                m.renderHost(engagementId, host.id, data, snapshots, render, imports),
+              );
             tbody.appendChild(tr);
           });
         }
@@ -270,7 +364,9 @@ export async function renderEngagement(engagementId) {
     notesHeader.appendChild(addNoteBtn);
     noteCol.appendChild(notesHeader);
 
-    const engNotes = (data.notes || []).filter(n => !n.hostId).sort((a, b) => b.timestamp - a.timestamp);
+    const engNotes = (data.notes || [])
+      .filter((n) => !n.hostId)
+      .sort((a, b) => b.timestamp - a.timestamp);
 
     if (engNotes.length === 0) {
       const empty = document.createElement('p');
@@ -278,7 +374,7 @@ export async function renderEngagement(engagementId) {
       empty.textContent = 'No notes yet.';
       noteCol.appendChild(empty);
     } else {
-      engNotes.forEach(note => {
+      engNotes.forEach((note) => {
         const card = document.createElement('div');
         card.className = 'bg-white rounded-xl border border-slate-100 p-3 mb-2';
 
@@ -289,11 +385,16 @@ export async function renderEngagement(engagementId) {
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.textContent = '×';
-        delBtn.className = 'float-right text-slate-300 hover:text-red-400 text-lg leading-none ml-2';
+        delBtn.className =
+          'float-right text-slate-300 hover:text-red-400 text-lg leading-none ml-2';
         delBtn.onclick = async () => {
-          data.notes = data.notes.filter(n => n.id !== note.id);
-          try { await saveEngagementData(engagementId, data); render(); }
-          catch { toastError('Could not delete note.'); }
+          data.notes = data.notes.filter((n) => n.id !== note.id);
+          try {
+            await saveEngagementData(engagementId, data);
+            render();
+          } catch {
+            toastError('Could not delete note.');
+          }
         };
 
         const text = document.createElement('p');
@@ -323,37 +424,42 @@ export async function renderEngagement(engagementId) {
       const importGrid = document.createElement('div');
       importGrid.className = 'grid grid-cols-3 gap-3';
 
-      imports.slice().sort((a, b) => b.importedAt - a.importedAt).forEach(imp => {
-        const card = document.createElement('div');
-        card.className = 'bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-start gap-3 cursor-pointer hover:border-indigo-300 hover:shadow-sm transition-all';
-        card.onclick = () => import('./renderImport.js').then(m => m.renderImport(engagementId, imp, render));
+      imports
+        .slice()
+        .sort((a, b) => b.importedAt - a.importedAt)
+        .forEach((imp) => {
+          const card = document.createElement('div');
+          card.className =
+            'bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-start gap-3 cursor-pointer hover:border-indigo-300 hover:shadow-sm transition-all';
+          card.onclick = () =>
+            import('./renderImport.js').then((m) => m.renderImport(engagementId, imp, render));
 
-        const typeBadge = document.createElement('span');
-        typeBadge.className = `inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-semibold flex-shrink-0 mt-0.5 ${importTypeStyle(imp.importType)}`;
-        typeBadge.textContent = imp.importType;
+          const typeBadge = document.createElement('span');
+          typeBadge.className = `inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-semibold flex-shrink-0 mt-0.5 ${importTypeStyle(imp.importType)}`;
+          typeBadge.textContent = imp.importType;
 
-        const info = document.createElement('div');
-        info.className = 'min-w-0';
+          const info = document.createElement('div');
+          info.className = 'min-w-0';
 
-        const fname = document.createElement('p');
-        fname.className = 'text-sm text-slate-700 truncate font-medium';
-        fname.textContent = imp.fileName;
+          const fname = document.createElement('p');
+          fname.className = 'text-sm text-slate-700 truncate font-medium';
+          fname.textContent = imp.fileName;
 
-        const ts = document.createElement('p');
-        ts.className = 'text-xs text-slate-400 mt-0.5';
-        ts.textContent = new Date(imp.importedAt).toLocaleString();
+          const ts = document.createElement('p');
+          ts.className = 'text-xs text-slate-400 mt-0.5';
+          ts.textContent = new Date(imp.importedAt).toLocaleString();
 
-        const summary = document.createElement('p');
-        summary.className = 'text-xs text-slate-500 mt-1';
-        summary.textContent = formatImportSummary(imp);
+          const summary = document.createElement('p');
+          summary.className = 'text-xs text-slate-500 mt-1';
+          summary.textContent = formatImportSummary(imp);
 
-        info.appendChild(fname);
-        info.appendChild(ts);
-        info.appendChild(summary);
-        card.appendChild(typeBadge);
-        card.appendChild(info);
-        importGrid.appendChild(card);
-      });
+          info.appendChild(fname);
+          info.appendChild(ts);
+          info.appendChild(summary);
+          card.appendChild(typeBadge);
+          card.appendChild(info);
+          importGrid.appendChild(card);
+        });
 
       importsSection.appendChild(importGrid);
       container.appendChild(importsSection);
@@ -376,7 +482,8 @@ export async function renderEngagement(engagementId) {
 
     const hint = document.createElement('p');
     hint.className = 'text-xs text-slate-400 mb-4';
-    hint.textContent = 'Supported: Nmap XML (-oX), Metasploit db_export XML. Recognized but not yet parsed: Nessus, Nuclei, SharpHound, Ghostwriter.';
+    hint.textContent =
+      'Supported: Nmap XML (-oX), Metasploit db_export XML. Recognized but not yet parsed: Nessus, Nuclei, SharpHound, Ghostwriter.';
     box.appendChild(hint);
 
     // File picker
@@ -385,7 +492,8 @@ export async function renderEngagement(engagementId) {
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = '.xml,.nessus,.jsonl,.json,.zip,.csv';
-    fileInput.className = 'block w-full text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer';
+    fileInput.className =
+      'block w-full text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer';
     fileWrap.appendChild(fileInput);
     box.appendChild(fileWrap);
 
@@ -396,8 +504,8 @@ export async function renderEngagement(engagementId) {
 
     let parsedResult = null;
     let detectedType = null;
-    let fileContent  = null;
-    let fileName     = null;
+    let fileContent = null;
+    let fileName = null;
 
     fileInput.onchange = () => {
       const file = fileInput.files[0];
@@ -409,7 +517,7 @@ export async function renderEngagement(engagementId) {
       const isZip = earlyType === 'sharphound';
 
       const reader = new FileReader();
-      reader.onload = async e => {
+      reader.onload = async (e) => {
         parsedResult = null;
 
         preview.className = 'bg-slate-50 rounded-lg px-3 py-2.5 mb-4 text-sm';
@@ -420,9 +528,9 @@ export async function renderEngagement(engagementId) {
 
         if (isZip) {
           detectedType = 'sharphound';
-          fileContent  = null; // binary — not stored as text
+          fileContent = null; // binary — not stored as text
         } else {
-          fileContent  = e.target.result;
+          fileContent = e.target.result;
           detectedType = detectFileType(fileName, fileContent);
         }
 
@@ -440,32 +548,56 @@ export async function renderEngagement(engagementId) {
         try {
           if (detectedType === 'sharphound') {
             parsedResult = await parseSharpHound(e.target.result);
-            addPreviewStat(preview, `${parsedResult.computers.length} computers · ${parsedResult.users.length} users · ${parsedResult.groups.length} groups · ${parsedResult.domains.length} domains`);
+            addPreviewStat(
+              preview,
+              `${parsedResult.computers.length} computers · ${parsedResult.users.length} users · ${parsedResult.groups.length} groups · ${parsedResult.domains.length} domains`,
+            );
           } else if (detectedType === 'nmap') {
             parsedResult = parseNmap(fileContent);
-            const openPorts = parsedResult.hosts.reduce((n, h) => n + h.ports.filter(p => p.state === 'open').length, 0);
-            addPreviewStat(preview, `${parsedResult.hostsUp} hosts up of ${parsedResult.hostsTotal} · ${openPorts} open ports`);
+            const openPorts = parsedResult.hosts.reduce(
+              (n, h) => n + h.ports.filter((p) => p.state === 'open').length,
+              0,
+            );
+            addPreviewStat(
+              preview,
+              `${parsedResult.hostsUp} hosts up of ${parsedResult.hostsTotal} · ${openPorts} open ports`,
+            );
           } else if (detectedType === 'metasploit') {
             parsedResult = parseMetasploit(fileContent);
-            addPreviewStat(preview, `${parsedResult.hosts.length} hosts · ${parsedResult.services.length} services · ${parsedResult.vulns.length} vulns · ${parsedResult.credentials.length} creds`);
+            addPreviewStat(
+              preview,
+              `${parsedResult.hosts.length} hosts · ${parsedResult.services.length} services · ${parsedResult.vulns.length} vulns · ${parsedResult.credentials.length} creds`,
+            );
           } else if (detectedType === 'nessus') {
             parsedResult = parseNessus(fileContent);
-            const allFindings = parsedResult.hosts.flatMap(h => h.findings);
-            const critCount = allFindings.filter(f => f.severity === 4).length;
-            const highCount = allFindings.filter(f => f.severity === 3).length;
-            addPreviewStat(preview, `${parsedResult.hosts.length} hosts · ${allFindings.length} findings · ${critCount} critical · ${highCount} high`);
+            const allFindings = parsedResult.hosts.flatMap((h) => h.findings);
+            const critCount = allFindings.filter((f) => f.severity === 4).length;
+            const highCount = allFindings.filter((f) => f.severity === 3).length;
+            addPreviewStat(
+              preview,
+              `${parsedResult.hosts.length} hosts · ${allFindings.length} findings · ${critCount} critical · ${highCount} high`,
+            );
           } else if (detectedType === 'nuclei') {
             parsedResult = parseNuciei(fileContent);
             const findings = parsedResult.findings;
-            const critCount = findings.filter(f => f.severity === 'critical').length;
-            const highCount = findings.filter(f => f.severity === 'high').length;
-            addPreviewStat(preview, `${findings.length} findings · ${critCount} critical · ${highCount} high`);
+            const critCount = findings.filter((f) => f.severity === 'critical').length;
+            const highCount = findings.filter((f) => f.severity === 'high').length;
+            addPreviewStat(
+              preview,
+              `${findings.length} findings · ${critCount} critical · ${highCount} high`,
+            );
           } else if (detectedType === 'ghostwriter') {
             parsedResult = parseGhostwriter(fileContent);
-            const ops = new Set(parsedResult.entries.map(e => e.operatorName).filter(Boolean));
-            addPreviewStat(preview, `${parsedResult.entries.length} log entries · ${ops.size} operator${ops.size !== 1 ? 's' : ''}`);
+            const ops = new Set(parsedResult.entries.map((e) => e.operatorName).filter(Boolean));
+            addPreviewStat(
+              preview,
+              `${parsedResult.entries.length} log entries · ${ops.size} operator${ops.size !== 1 ? 's' : ''}`,
+            );
           } else {
-            addPreviewStat(preview, 'Parser not yet implemented — file will be recorded but not analyzed.');
+            addPreviewStat(
+              preview,
+              'Parser not yet implemented — file will be recorded but not analyzed.',
+            );
             saveBtn.disabled = false;
           }
           saveBtn.disabled = false;
@@ -500,7 +632,7 @@ export async function renderEngagement(engagementId) {
         const imp = newImport({
           importType: detectedType,
           fileName,
-          parsed:  parsedResult,
+          parsed: parsedResult,
           summary,
         });
 
@@ -533,7 +665,9 @@ export async function renderEngagement(engagementId) {
     box.appendChild(actions);
 
     backdrop.appendChild(box);
-    backdrop.onclick = e => { if (e.target === backdrop) backdrop.remove(); };
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    };
     document.body.appendChild(backdrop);
   }
 
@@ -562,7 +696,9 @@ export async function renderEngagement(engagementId) {
       input.className = 'field';
       input.placeholder = placeholder;
       input.value = copy[key] || '';
-      input.oninput = e => { copy[key] = e.target.value; };
+      input.oninput = (e) => {
+        copy[key] = e.target.value;
+      };
       wrap.appendChild(label);
       wrap.appendChild(input);
       box.appendChild(wrap);
@@ -580,14 +716,16 @@ export async function renderEngagement(engagementId) {
     lbl.textContent = 'Status';
     const sel = document.createElement('select');
     sel.className = 'field';
-    ['active', 'closed'].forEach(s => {
+    ['active', 'closed'].forEach((s) => {
       const opt = document.createElement('option');
       opt.value = s;
       opt.textContent = s.charAt(0).toUpperCase() + s.slice(1);
       opt.selected = copy.status === s;
       sel.appendChild(opt);
     });
-    sel.onchange = e => { copy.status = e.target.value; };
+    sel.onchange = (e) => {
+      copy.status = e.target.value;
+    };
     wrap.appendChild(lbl);
     wrap.appendChild(sel);
     box.appendChild(wrap);
@@ -600,7 +738,7 @@ export async function renderEngagement(engagementId) {
       saveBtn.disabled = true;
       try {
         Object.assign(eng, copy);
-        const updated = engagements.map(e => e.id === eng.id ? eng : e);
+        const updated = engagements.map((e) => (e.id === eng.id ? eng : e));
         await saveEngagements(updated);
         toastSuccess('Saved.');
         backdrop.remove();
@@ -618,7 +756,9 @@ export async function renderEngagement(engagementId) {
     box.appendChild(actions);
 
     backdrop.appendChild(box);
-    backdrop.onclick = e => { if (e.target === backdrop) backdrop.remove(); };
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    };
     document.body.appendChild(backdrop);
   }
 
@@ -626,7 +766,7 @@ export async function renderEngagement(engagementId) {
 
   function showHostForm(existing) {
     const isNew = !existing;
-    const host  = existing ? { ...existing } : newHost();
+    const host = existing ? { ...existing } : newHost();
 
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -649,7 +789,9 @@ export async function renderEngagement(engagementId) {
       input.className = 'field';
       input.placeholder = placeholder;
       input.value = host[key] || '';
-      input.oninput = e => { host[key] = e.target.value; };
+      input.oninput = (e) => {
+        host[key] = e.target.value;
+      };
       wrap.appendChild(label);
       wrap.appendChild(input);
       box.appendChild(wrap);
@@ -667,14 +809,16 @@ export async function renderEngagement(engagementId) {
     statusLabel.textContent = 'Status';
     const statusSel = document.createElement('select');
     statusSel.className = 'field';
-    ['observed', 'compromised', 'unknown'].forEach(s => {
+    ['observed', 'compromised', 'unknown'].forEach((s) => {
       const opt = document.createElement('option');
       opt.value = s;
       opt.textContent = s.charAt(0).toUpperCase() + s.slice(1);
       opt.selected = host.status === s;
       statusSel.appendChild(opt);
     });
-    statusSel.onchange = e => { host.status = e.target.value; };
+    statusSel.onchange = (e) => {
+      host.status = e.target.value;
+    };
     statusWrap.appendChild(statusLabel);
     statusWrap.appendChild(statusSel);
     box.appendChild(statusWrap);
@@ -685,12 +829,15 @@ export async function renderEngagement(engagementId) {
     saveBtn.className += ' flex-1';
     saveBtn.onclick = async () => {
       host.ip = host.ip?.trim();
-      if (!host.ip) { ipInput.focus(); return; }
+      if (!host.ip) {
+        ipInput.focus();
+        return;
+      }
       saveBtn.disabled = true;
       try {
         data.hosts = isNew
           ? [...(data.hosts || []), host]
-          : data.hosts.map(h => h.id === host.id ? host : h);
+          : data.hosts.map((h) => (h.id === host.id ? host : h));
         await saveEngagementData(engagementId, data);
         toastSuccess(isNew ? 'Host added.' : 'Saved.');
         backdrop.remove();
@@ -706,13 +853,15 @@ export async function renderEngagement(engagementId) {
       const delBtn = btn('Delete', 'danger');
       delBtn.onclick = async () => {
         if (!confirm(`Delete host ${host.ip}?`)) return;
-        data.hosts = data.hosts.filter(h => h.id !== host.id);
+        data.hosts = data.hosts.filter((h) => h.id !== host.id);
         try {
           await saveEngagementData(engagementId, data);
           toastSuccess('Host deleted.');
           backdrop.remove();
           render();
-        } catch { toastError('Could not delete.'); }
+        } catch {
+          toastError('Could not delete.');
+        }
       };
       actions.appendChild(delBtn);
     }
@@ -720,13 +869,14 @@ export async function renderEngagement(engagementId) {
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
     backdrop.appendChild(box);
-    backdrop.onclick = e => { if (e.target === backdrop) backdrop.remove(); };
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    };
     document.body.appendChild(backdrop);
     ipInput.focus();
   }
 
   // ── Note form ─────────────────────────────────────────
-
 
   function showNoteForm() {
     const backdrop = document.createElement('div');
@@ -751,7 +901,10 @@ export async function renderEngagement(engagementId) {
     saveBtn.className += ' flex-1';
     saveBtn.onclick = async () => {
       const text = textarea.value.trim();
-      if (!text) { textarea.focus(); return; }
+      if (!text) {
+        textarea.focus();
+        return;
+      }
       saveBtn.disabled = true;
       const note = newNote({ text });
       data.notes = [...(data.notes || []), note];
@@ -770,7 +923,9 @@ export async function renderEngagement(engagementId) {
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
     backdrop.appendChild(box);
-    backdrop.onclick = e => { if (e.target === backdrop) backdrop.remove(); };
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    };
     document.body.appendChild(backdrop);
     textarea.focus();
   }
@@ -788,11 +943,18 @@ function groupBySubnet(hosts, snapshots) {
     const allIps = new Set();
     if (host.ip) allIps.add(host.ip);
 
-    const ipcfgSnaps = snapshots.filter(s => s.hostId === host.id && s.commandType === 'ipconfig' && s.parsed);
+    const ipcfgSnaps = snapshots.filter(
+      (s) => s.hostId === host.id && s.commandType === 'ipconfig' && s.parsed,
+    );
     for (const snap of ipcfgSnaps) {
       for (const iface of snap.parsed.interfaces || []) {
         for (const addr of iface.addresses || []) {
-          if (addr.ip && addr.family !== 'IPv6' && !addr.ip.startsWith('127.') && !addr.ip.startsWith('169.254.')) {
+          if (
+            addr.ip &&
+            addr.family !== 'IPv6' &&
+            !addr.ip.startsWith('127.') &&
+            !addr.ip.startsWith('169.254.')
+          ) {
             allIps.add(addr.ip);
           }
         }
@@ -821,7 +983,7 @@ function groupBySubnet(hosts, snapshots) {
   const sorted = new Map(
     [...map.entries()]
       .sort(([a], [b]) => ipToNum(a + '.0') - ipToNum(b + '.0'))
-      .map(([k, v]) => [k, v.sort((a, b) => ipToNum(a.displayIp) - ipToNum(b.displayIp))])
+      .map(([k, v]) => [k, v.sort((a, b) => ipToNum(a.displayIp) - ipToNum(b.displayIp))]),
   );
   return sorted;
 }
@@ -844,15 +1006,18 @@ function addPreviewStat(container, text) {
 function buildImportSummary(type, parsed) {
   if (!parsed) return {};
   if (type === 'nmap') {
-    const openPorts = parsed.hosts.reduce((n, h) => n + h.ports.filter(p => p.state === 'open').length, 0);
+    const openPorts = parsed.hosts.reduce(
+      (n, h) => n + h.ports.filter((p) => p.state === 'open').length,
+      0,
+    );
     return { hostsUp: parsed.hostsUp, hostsTotal: parsed.hostsTotal, openPorts };
   }
   if (type === 'metasploit') {
     return {
-      hostCount:  parsed.hosts.length,
+      hostCount: parsed.hosts.length,
       serviceCount: parsed.services.length,
-      vulnCount:  parsed.vulns.length,
-      credCount:  parsed.credentials.length,
+      vulnCount: parsed.vulns.length,
+      credCount: parsed.credentials.length,
       sessionCount: parsed.sessions.length,
     };
   }
@@ -865,23 +1030,25 @@ function formatImportSummary(imp) {
     return `${s.hostsUp ?? '?'} hosts up · ${s.openPorts ?? '?'} open ports`;
   if (imp.importType === 'metasploit')
     return [
-      s.hostCount    && `${s.hostCount} hosts`,
+      s.hostCount && `${s.hostCount} hosts`,
       s.serviceCount && `${s.serviceCount} services`,
-      s.vulnCount    && `${s.vulnCount} vulns`,
-      s.credCount    && `${s.credCount} creds`,
-    ].filter(Boolean).join(' · ');
+      s.vulnCount && `${s.vulnCount} vulns`,
+      s.credCount && `${s.credCount} creds`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   return '';
 }
 
 function importTypeStyle(type) {
   const styles = {
-    nmap:        'bg-blue-100 text-blue-700',
-    metasploit:  'bg-red-100 text-red-700',
-    sharphound:  'bg-purple-100 text-purple-700',
-    nuclei:      'bg-orange-100 text-orange-700',
-    nessus:      'bg-green-100 text-green-700',
+    nmap: 'bg-blue-100 text-blue-700',
+    metasploit: 'bg-red-100 text-red-700',
+    sharphound: 'bg-purple-100 text-purple-700',
+    nuclei: 'bg-orange-100 text-orange-700',
+    nessus: 'bg-green-100 text-green-700',
     ghostwriter: 'bg-slate-100 text-slate-600',
-    openvas:     'bg-green-100 text-green-700',
+    openvas: 'bg-green-100 text-green-700',
   };
   return styles[type] || 'bg-slate-100 text-slate-600';
 }
@@ -889,44 +1056,59 @@ function importTypeStyle(type) {
 // Auto-create or update hosts from a parsed import.
 // Mutates data.hosts in place; returns { added, updated } counts.
 function mergeHostsFromImport(data, imp, _snapshots) {
-  let added = 0, updated = 0;
+  let added = 0,
+    updated = 0;
   if (!imp.parsed) return { added, updated };
 
-  const hostList = imp.importType === 'nmap'
-    ? imp.parsed.hosts.filter(h => h.ip && h.status === 'up')
-    : imp.importType === 'metasploit'
-    ? imp.parsed.hosts.filter(h => h.ip)
-    : [];
+  const hostList =
+    imp.importType === 'nmap'
+      ? imp.parsed.hosts.filter((h) => h.ip && h.status === 'up')
+      : imp.importType === 'metasploit'
+        ? imp.parsed.hosts.filter((h) => h.ip)
+        : [];
 
   for (const scanHost of hostList) {
-    const existing = (data.hosts || []).find(h => h.ip === scanHost.ip);
+    const existing = (data.hosts || []).find((h) => h.ip === scanHost.ip);
 
     // Derive best hostname from scan data
-    const hostname = imp.importType === 'nmap'
-      ? (scanHost.hostnames.find(n => n.type === 'PTR') || scanHost.hostnames[0])?.name || ''
-      : scanHost.hostname || '';
+    const hostname =
+      imp.importType === 'nmap'
+        ? (scanHost.hostnames.find((n) => n.type === 'PTR') || scanHost.hostnames[0])?.name || ''
+        : scanHost.hostname || '';
 
     // Derive OS string
-    const os = imp.importType === 'nmap'
-      ? scanHost.os?.name || ''
-      : scanHost.os ? [scanHost.os.name, scanHost.os.flavor].filter(Boolean).join(' ') : '';
+    const os =
+      imp.importType === 'nmap'
+        ? scanHost.os?.name || ''
+        : scanHost.os
+          ? [scanHost.os.name, scanHost.os.flavor].filter(Boolean).join(' ')
+          : '';
 
     if (existing) {
       let changed = false;
-      if (!existing.hostname && hostname) { existing.hostname = hostname; changed = true; }
-      if (!existing.os && os)             { existing.os = os;             changed = true; }
+      if (!existing.hostname && hostname) {
+        existing.hostname = hostname;
+        changed = true;
+      }
+      if (!existing.os && os) {
+        existing.os = os;
+        changed = true;
+      }
       if (changed) updated++;
     } else {
-      data.hosts = [...(data.hosts || []), {
-        id:        crypto.randomUUID(),
-        ip:        scanHost.ip,
-        hostname,
-        os,
-        osFamily:  'unknown',
-        status:    'observed',
-        notes:     '',
-        createdAt: Date.now(),
-      }];
+      data.hosts = [
+        ...(data.hosts || []),
+        {
+          id: crypto.randomUUID(),
+          ip: scanHost.ip,
+          hostname,
+          os,
+          osFamily: 'unknown',
+          status: 'observed',
+          notes: '',
+          createdAt: Date.now(),
+        },
+      ];
       added++;
     }
   }
@@ -946,7 +1128,7 @@ function analyzeEngagement(hosts, snapshots) {
     if (!byHost[s.hostId][s.commandType]) byHost[s.hostId][s.commandType] = s;
   }
 
-  const hostMap = Object.fromEntries(hosts.map(h => [h.id, h]));
+  const hostMap = Object.fromEntries(hosts.map((h) => [h.id, h]));
 
   for (const [hostId, latest] of Object.entries(byHost)) {
     const host = hostMap[hostId];
@@ -955,9 +1137,12 @@ function analyzeEngagement(hosts, snapshots) {
     // ── Credential exposure ────────────────────────────────
 
     // Sensitive env vars with non-empty values
-    for (const v of (latest.env?.parsed?.vars || []).filter(v => v.isSensitive && v.value?.trim())) {
+    for (const v of (latest.env?.parsed?.vars || []).filter(
+      (v) => v.isSensitive && v.value?.trim(),
+    )) {
       findings.push({
-        severity: 'high', category: 'Credential Exposure',
+        severity: 'high',
+        category: 'Credential Exposure',
         title: `Sensitive env var: ${v.key}`,
         detail: v.value.length > 80 ? v.value.slice(0, 80) + '…' : v.value,
         host,
@@ -965,12 +1150,13 @@ function analyzeEngagement(hosts, snapshots) {
     }
 
     // Shadow hashes
-    const crackable = (latest.shadow?.parsed?.entries || []).filter(e => e.hasHash);
+    const crackable = (latest.shadow?.parsed?.entries || []).filter((e) => e.hasHash);
     if (crackable.length) {
       findings.push({
-        severity: 'critical', category: 'Credential Exposure',
+        severity: 'critical',
+        category: 'Credential Exposure',
         title: `${crackable.length} crackable hash${crackable.length !== 1 ? 'es' : ''} in /etc/shadow`,
-        detail: crackable.map(e => `${e.username} (${e.hashAlgo})`).join(', '),
+        detail: crackable.map((e) => `${e.username} (${e.hashAlgo})`).join(', '),
         host,
       });
     }
@@ -981,7 +1167,8 @@ function analyzeEngagement(hosts, snapshots) {
     const dangerPrivs = latest.whoami?.parsed?.dangerousPrivileges || [];
     if (dangerPrivs.length) {
       findings.push({
-        severity: 'critical', category: 'Privilege Escalation',
+        severity: 'critical',
+        category: 'Privilege Escalation',
         title: `Dangerous privilege${dangerPrivs.length !== 1 ? 's' : ''} enabled: ${dangerPrivs.join(', ')}`,
         detail: `Running as: ${latest.whoami.parsed.username ?? '(unknown)'}`,
         host,
@@ -989,12 +1176,13 @@ function analyzeEngagement(hosts, snapshots) {
     }
 
     // SYSTEM scheduled tasks with non-Windows paths
-    for (const t of (latest.schtasks?.parsed?.tasks || [])) {
+    for (const t of latest.schtasks?.parsed?.tasks || []) {
       const isSystem = /^(system|nt authority\\system)$/i.test(t.runAs?.trim());
       const isNonWindows = t.command && !/^(%windir%|c:\\windows)/i.test(t.command.trim());
       if (isSystem && isNonWindows) {
         findings.push({
-          severity: 'high', category: 'Persistence / Privilege Escalation',
+          severity: 'high',
+          category: 'Persistence / Privilege Escalation',
           title: `SYSTEM scheduled task with non-Windows path`,
           detail: `${t.name}  →  ${t.command}`,
           host,
@@ -1003,12 +1191,16 @@ function analyzeEngagement(hosts, snapshots) {
     }
 
     // Non-standard SUID binaries
-    const nonStdSuid = (latest.suid?.parsed?.binaries || []).filter(b => b.isNonStandard);
+    const nonStdSuid = (latest.suid?.parsed?.binaries || []).filter((b) => b.isNonStandard);
     if (nonStdSuid.length) {
       findings.push({
-        severity: 'high', category: 'Privilege Escalation',
+        severity: 'high',
+        category: 'Privilege Escalation',
         title: `${nonStdSuid.length} non-standard SUID binary`,
-        detail: nonStdSuid.map(b => b.path).slice(0, 5).join(', '),
+        detail: nonStdSuid
+          .map((b) => b.path)
+          .slice(0, 5)
+          .join(', '),
         host,
       });
     }
@@ -1016,7 +1208,8 @@ function analyzeEngagement(hosts, snapshots) {
     // Sudo ALL
     if (latest.sudol?.parsed?.canRunAll) {
       findings.push({
-        severity: 'critical', category: 'Privilege Escalation',
+        severity: 'critical',
+        category: 'Privilege Escalation',
         title: `User can run ALL commands via sudo`,
         detail: `As: ${latest.sudol.parsed.username ?? '(unknown)'}`,
         host,
@@ -1026,25 +1219,30 @@ function analyzeEngagement(hosts, snapshots) {
     // ── Lateral movement / TTPs ────────────────────────────
 
     // Interesting history commands
-    const interestingCmds = (latest.history?.parsed?.commands || []).filter(c => c.isInteresting);
+    const interestingCmds = (latest.history?.parsed?.commands || []).filter((c) => c.isInteresting);
     if (interestingCmds.length) {
       findings.push({
-        severity: 'medium', category: 'Lateral Movement / TTPs',
+        severity: 'medium',
+        category: 'Lateral Movement / TTPs',
         title: `${interestingCmds.length} notable command${interestingCmds.length !== 1 ? 's' : ''} in shell history`,
-        detail: interestingCmds.slice(0, 3).map(c => c.cmd).join(' · '),
+        detail: interestingCmds
+          .slice(0, 3)
+          .map((c) => c.cmd)
+          .join(' · '),
         host,
       });
     }
 
     // Active sessions with domain users
-    const domainSessions = (latest.sessions?.parsed?.sessions || []).filter(s =>
-      s.username && s.username.includes('\\') && s.state === 'Active'
+    const domainSessions = (latest.sessions?.parsed?.sessions || []).filter(
+      (s) => s.username && s.username.includes('\\') && s.state === 'Active',
     );
     if (domainSessions.length) {
       findings.push({
-        severity: 'medium', category: 'Lateral Movement / TTPs',
+        severity: 'medium',
+        category: 'Lateral Movement / TTPs',
         title: `${domainSessions.length} active domain session${domainSessions.length !== 1 ? 's' : ''}`,
-        detail: domainSessions.map(s => s.username).join(', '),
+        detail: domainSessions.map((s) => s.username).join(', '),
         host,
       });
     }
@@ -1052,16 +1250,21 @@ function analyzeEngagement(hosts, snapshots) {
     // ── Suspicious traffic ─────────────────────────────────
 
     // Established connections to non-RFC1918 / non-loopback IPs
-    const extConns = (latest.netstat?.parsed?.connections || []).filter(c => {
+    const extConns = (latest.netstat?.parsed?.connections || []).filter((c) => {
       if (c.state !== 'ESTABLISHED') return false;
       const ip = c.remoteAddr ?? '';
       if (!ip || ip === '0.0.0.0' || ip.startsWith('127.') || ip.startsWith('::')) return false;
-      return !ip.startsWith('10.') && !ip.startsWith('192.168.') && !/^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip);
+      return (
+        !ip.startsWith('10.') &&
+        !ip.startsWith('192.168.') &&
+        !/^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip)
+      );
     });
     if (extConns.length) {
-      const uniq = [...new Set(extConns.map(c => `${c.remoteAddr}:${c.remotePort}`))];
+      const uniq = [...new Set(extConns.map((c) => `${c.remoteAddr}:${c.remotePort}`))];
       findings.push({
-        severity: 'medium', category: 'Suspicious Traffic',
+        severity: 'medium',
+        category: 'Suspicious Traffic',
         title: `${extConns.length} established connection${extConns.length !== 1 ? 's' : ''} to external IP`,
         detail: uniq.slice(0, 4).join(', '),
         host,
@@ -1071,39 +1274,49 @@ function analyzeEngagement(hosts, snapshots) {
     // ── Network exposure ───────────────────────────────────
 
     // Non-admin shares
-    const pubShares = (latest.netshare?.parsed?.shares || []).filter(s => !s.isAdmin);
+    const pubShares = (latest.netshare?.parsed?.shares || []).filter((s) => !s.isAdmin);
     if (pubShares.length) {
       findings.push({
-        severity: 'info', category: 'Network Exposure',
+        severity: 'info',
+        category: 'Network Exposure',
         title: `${pubShares.length} non-admin share${pubShares.length !== 1 ? 's' : ''} exposed`,
-        detail: pubShares.map(s => `${s.name}=${s.path ?? '?'}`).join(', '),
+        detail: pubShares.map((s) => `${s.name}=${s.path ?? '?'}`).join(', '),
         host,
       });
     }
 
     // Non-RFC1918 pivot routes (not default, not loopback)
-    const pivotRoutes = (latest.routes?.parsed?.routes || []).filter(r => {
+    const pivotRoutes = (latest.routes?.parsed?.routes || []).filter((r) => {
       if (r.isDefault) return false;
       const dest = r.destination ?? '';
       if (dest.startsWith('127.') || dest === '0.0.0.0') return false;
-      return !dest.startsWith('10.') && !dest.startsWith('192.168.') && !/^172\.(1[6-9]|2[0-9]|3[01])\./.test(dest);
+      return (
+        !dest.startsWith('10.') &&
+        !dest.startsWith('192.168.') &&
+        !/^172\.(1[6-9]|2[0-9]|3[01])\./.test(dest)
+      );
     });
     if (pivotRoutes.length) {
       findings.push({
-        severity: 'info', category: 'Network Exposure',
+        severity: 'info',
+        category: 'Network Exposure',
         title: `${pivotRoutes.length} non-RFC1918 route${pivotRoutes.length !== 1 ? 's' : ''} — potential pivot path`,
-        detail: pivotRoutes.map(r => r.destination).slice(0, 4).join(', '),
+        detail: pivotRoutes
+          .map((r) => r.destination)
+          .slice(0, 4)
+          .join(', '),
         host,
       });
     }
 
     // Domain admins in local admins group
-    const domAdmins = (latest.localadmins?.parsed?.members || []).filter(m => m.isDomain);
+    const domAdmins = (latest.localadmins?.parsed?.members || []).filter((m) => m.isDomain);
     if (domAdmins.length) {
       findings.push({
-        severity: 'info', category: 'Access Control',
+        severity: 'info',
+        category: 'Access Control',
         title: `Domain account in local Administrators`,
-        detail: domAdmins.map(m => m.name).join(', '),
+        detail: domAdmins.map((m) => m.name).join(', '),
         host,
       });
     }
@@ -1126,17 +1339,17 @@ function renderAnalyticsTab(container, hosts, snapshots, onHostClick) {
   }
 
   const SEVERITY_STYLE = {
-    critical: { badge: 'bg-red-100 text-red-700',    bar: 'bg-red-500',    label: 'Critical' },
-    high:     { badge: 'bg-orange-100 text-orange-700', bar: 'bg-orange-400', label: 'High' },
-    medium:   { badge: 'bg-amber-100 text-amber-700',  bar: 'bg-amber-400',  label: 'Medium' },
-    info:     { badge: 'bg-slate-100 text-slate-600',  bar: 'bg-slate-400',  label: 'Info' },
+    critical: { badge: 'bg-red-100 text-red-700', bar: 'bg-red-500', label: 'Critical' },
+    high: { badge: 'bg-orange-100 text-orange-700', bar: 'bg-orange-400', label: 'High' },
+    medium: { badge: 'bg-amber-100 text-amber-700', bar: 'bg-amber-400', label: 'Medium' },
+    info: { badge: 'bg-slate-100 text-slate-600', bar: 'bg-slate-400', label: 'Info' },
   };
 
   // Summary bar
   const summary = document.createElement('div');
   summary.className = 'flex items-center gap-3 mb-5 flex-wrap';
   for (const sev of ['critical', 'high', 'medium', 'info']) {
-    const count = findings.filter(f => f.severity === sev).length;
+    const count = findings.filter((f) => f.severity === sev).length;
     if (!count) continue;
     const chip = document.createElement('span');
     chip.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${SEVERITY_STYLE[sev].badge}`;
@@ -1166,7 +1379,8 @@ function renderAnalyticsTab(container, hosts, snapshots, onHostClick) {
     for (const f of items) {
       const s = SEVERITY_STYLE[f.severity];
       const card = document.createElement('div');
-      card.className = 'bg-white border border-slate-200 rounded-lg px-4 py-3 flex items-start gap-3';
+      card.className =
+        'bg-white border border-slate-200 rounded-lg px-4 py-3 flex items-start gap-3';
 
       const dot = document.createElement('span');
       dot.className = `inline-block w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${s.bar}`;
@@ -1210,7 +1424,7 @@ function renderAnalyticsTab(container, hosts, snapshots, onHostClick) {
 }
 
 function renderIngestErrorsTab(container, ingestErrors, hosts, onHostClick) {
-  const hostMap = Object.fromEntries(hosts.map(h => [h.id, h]));
+  const hostMap = Object.fromEntries(hosts.map((h) => [h.id, h]));
 
   if (ingestErrors.length === 0) {
     const empty = document.createElement('div');
@@ -1222,7 +1436,8 @@ function renderIngestErrorsTab(container, ingestErrors, hosts, onHostClick) {
 
   const note = document.createElement('p');
   note.className = 'text-xs text-slate-400 mb-4';
-  note.textContent = 'These snapshots were parsed but returned empty or unexpected results. The raw output may be in an unsupported format variant.';
+  note.textContent =
+    'These snapshots were parsed but returned empty or unexpected results. The raw output may be in an unsupported format variant.';
   container.appendChild(note);
 
   const list = document.createElement('div');

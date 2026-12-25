@@ -19,6 +19,11 @@ export function apiGet(path) {
   return Promise.resolve(raw ? JSON.parse(raw) : null);
 }
 
+// Nothing but this page writes to localStorage, so its copy is always current.
+export function apiRefresh() {
+  return Promise.resolve();
+}
+
 export function apiPost(path, body) {
   localStorage.setItem(pathToKey(path), JSON.stringify(body));
   return Promise.resolve({});

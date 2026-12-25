@@ -24,7 +24,9 @@ export function renderSidebar() {
     return;
   }
 
-  const active = engagements.filter(e => e.status === 'active');
+  // Anything not explicitly closed counts as active — engagements ingested from
+  // a scan may have no status field, and must still show in the sidebar.
+  const active = engagements.filter(e => e.status !== 'closed');
   const closed = engagements.filter(e => e.status === 'closed');
 
   function renderGroup(list, heading) {

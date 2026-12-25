@@ -3,9 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Imported scan files hold text from the tested machines, and this page can run
+       commands on this PC. Only Carto's own script files may run here. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
   <title>Carto</title>
   <link rel="stylesheet" href="style.css" />
-  <script>globalThis.global = globalThis;</script>
   <script type="module" src="./src/js/sentry.js"></script>
     <script type="module" src="./src/js/app.js"></script>
 </head>
@@ -20,14 +22,16 @@
     <nav id="sidebar-content" class="flex-1 overflow-y-auto py-2"></nav>
     <div class="px-4 py-3 border-t border-slate-700 space-y-1">
       <div id="debug-badge"></div>
+      <button id="console-btn" class="block w-full text-left text-xs text-slate-400 hover:text-white py-1">⌨ Console</button>
       <a href="https://jaetill.com/" class="block w-full text-left text-xs text-slate-500 hover:text-slate-300 py-1" title="Back to jaetill.com">← Apps</a>
-      <button id="sign-out-btn" class="w-full text-left text-xs text-slate-500 hover:text-slate-300 py-1">Sign out</button>
     </div>
   </aside>
 
   <!-- Main -->
   <div class="flex-1 flex flex-col overflow-hidden">
-    <div id="app-content" class="flex-1 overflow-y-auto p-6"></div>
+    <div id="app-content" class="flex-1 min-h-0 overflow-y-auto p-6"></div>
+    <!-- Persistent console dock (split pane, hidden by default) -->
+    <div id="console-dock" hidden></div>
   </div>
 
   <div id="toast-container" class="fixed bottom-4 right-4 flex flex-col gap-2 z-50"></div>

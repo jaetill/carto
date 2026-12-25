@@ -1100,10 +1100,12 @@ export function parseNmap(xmlString) {
       if (type === 'mac') { mac = addr.getAttribute('addr'); vendor = addr.getAttribute('vendor') || null; }
     });
 
-    const hostnames = [...hostEl.querySelectorAll('hostname')].map(h => ({
-      name: h.getAttribute('name'),
-      type: h.getAttribute('type'),
-    }));
+    // Drop runtime-injected names (Docker Desktop, WSL, loopback) that resolve to
+    // a real host but aren't its actual hostname.
+    const BOGUS_HOSTNAME = /\.docker\.internal$|^localhost$|^ip6-|^broadcasthost$/i;
+    const hostnames = [...hostEl.querySelectorAll('hostname')]
+      .map(h => ({ name: h.getAttribute('name'), type: h.getAttribute('type') }))
+      .filter(h => h.name && !BOGUS_HOSTNAME.test(h.name));
 
     const ports = [...hostEl.querySelectorAll('port')].map(portEl => {
       const svc = portEl.querySelector('service');
