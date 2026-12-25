@@ -3,7 +3,10 @@
 
 $stopped = 0
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-  Where-Object { $_.CommandLine -match 'server\.mjs' -or $_.CommandLine -match 'vite' } |
+  Where-Object {
+    $_.CommandLine -match 'lambda[\\/]local[\\/]server\.mjs' -or
+    ($_.CommandLine -match 'vite[\\/]bin' -and $_.CommandLine -match [regex]::Escape($PSScriptRoot))
+  } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $stopped++ }
 
 Write-Host "Stopped $stopped carto process(es) (API + UI)." -ForegroundColor Green

@@ -13,10 +13,10 @@
 
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { handler } from '../index.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { advise, adviseError } from './lib/advisor.mjs';
+import { readFreshFile } from './lib/scan-file.mjs';
 import { requestAllowed } from './lib/request-guard.mjs';
 import { storeGet, storePut } from '../store.mjs';
 
@@ -82,6 +82,7 @@ async function handleExec(req, res) {
     ...CORS,
   });
 
+  const startedAt = Date.now();
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], {
     windowsHide: true,
   });
@@ -111,11 +112,10 @@ async function handleExec(req, res) {
   let text = stdout,
     sourceFile;
   if (xmlFile) {
-    try {
-      text = await readFile(xmlFile, 'utf8');
+    const xml = await readFreshFile(xmlFile, startedAt);
+    if (xml !== null) {
+      text = xml;
       sourceFile = xmlFile;
-    } catch {
-      /* not written */
     }
   }
 
@@ -141,8 +141,9 @@ async function handleExec(req, res) {
     };
     if (result.ingested) {
       payload.advice = await advise({ result, event: { command: cmd } });
-    } else {
-      // Command failed or wasn't a recognized scan — let Claude read the error.
+    } else if (exitCode !== 0 || result.tool) {
+      // Only a failed command or an unreadable scan. Output of a command that
+      // worked can hold client passwords, and this sends it to an outside API.
       payload.advice = await adviseError({
         command: cmd,
         exitCode,
@@ -152,14 +153,16 @@ async function handleExec(req, res) {
   } catch (e) {
     payload.error = e.message;
   }
-  // Record the command so suggestions can advance past what's already been run.
-  try {
-    const rkey = `engagements/${engagement}/ran.json`;
-    const ran = (await storeGet(rkey)) || [];
-    ran.push({ cmd, ts: Date.now() });
-    await storePut(rkey, ran.slice(-500));
-  } catch {
-    /* non-fatal */
+  // Record what worked, so suggestions can advance past it.
+  if (exitCode === 0) {
+    try {
+      const rkey = `engagements/${engagement}/ran.json`;
+      const ran = (await storeGet(rkey)) || [];
+      ran.push({ cmd, ts: Date.now() });
+      await storePut(rkey, ran.slice(-500));
+    } catch {
+      /* non-fatal */
+    }
   }
 
   res.write(`\n${RESULT_MARK}${JSON.stringify(payload)}`);

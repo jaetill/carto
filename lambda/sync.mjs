@@ -30,7 +30,7 @@ function computeSubnetPairs(hosts, snapshots) {
     if (host.ip) allIps.add(host.ip);
 
     const ipcfgSnaps = (snapshots || []).filter(
-      s => s.hostId === host.id && s.commandType === 'ipconfig' && s.parsed,
+      (s) => s.hostId === host.id && s.commandType === 'ipconfig' && s.parsed,
     );
     for (const snap of ipcfgSnaps) {
       for (const iface of snap.parsed.interfaces || []) {
@@ -59,13 +59,17 @@ function computeSubnetPairs(hosts, snapshots) {
 
 function buildIpToHostId(hosts) {
   const map = {};
-  for (const h of hosts) { if (h.ip) map[h.ip] = h.id; }
+  for (const h of hosts) {
+    if (h.ip) map[h.ip] = h.id;
+  }
   return map;
 }
 
 function buildHostsByIp(hosts) {
   const map = {};
-  for (const h of hosts) { if (h.ip) map[h.ip] = h; }
+  for (const h of hosts) {
+    if (h.ip) map[h.ip] = h;
+  }
   return map;
 }
 
@@ -74,7 +78,8 @@ function extractConnections(snapshots, ipToHostId) {
   for (const snap of snapshots) {
     if (snap.commandType !== 'netstat' || !snap.parsed) continue;
     for (const conn of snap.parsed.connections || []) {
-      if (!conn.remoteAddr || conn.remoteAddr === '*' || conn.remoteAddr.startsWith('0.0.0.0')) continue;
+      if (!conn.remoteAddr || conn.remoteAddr === '*' || conn.remoteAddr.startsWith('0.0.0.0'))
+        continue;
       // remoteAddr may be "1.2.3.4:PORT" or just "1.2.3.4"
       const remoteIp = conn.remoteAddr.replace(/:\d+$/, '');
       const dstHostId = ipToHostId[remoteIp];
@@ -82,9 +87,9 @@ function extractConnections(snapshots, ipToHostId) {
       conns.push({
         srcHostId: snap.hostId,
         dstHostId,
-        port:      conn.remotePort || 0,
-        protocol:  conn.proto      || 'TCP',
-        state:     conn.state      || '',
+        port: conn.remotePort || 0,
+        protocol: conn.proto || 'TCP',
+        state: conn.state || '',
         timestamp: snap.timestamp,
       });
     }
@@ -98,13 +103,13 @@ function extractProcesses(snapshots) {
     if (snap.commandType !== 'pslist' || !snap.parsed) continue;
     for (const proc of snap.parsed.processes || []) {
       procs.push({
-        hostId:     snap.hostId,
+        hostId: snap.hostId,
         snapshotId: snap.id,
-        pid:        proc.pid   || 0,
-        name:       proc.name  || '',
-        user:       proc.user  || '',
-        cmd:        proc.cmd   || '',
-        timestamp:  snap.timestamp,
+        pid: proc.pid || 0,
+        name: proc.name || '',
+        user: proc.user || '',
+        cmd: proc.cmd || '',
+        timestamp: snap.timestamp,
       });
     }
   }
@@ -119,13 +124,16 @@ function extractPorts(imports, hostsByIp) {
       const host = hostsByIp[scanHost.ip];
       if (!host) continue;
       for (const port of scanHost.ports || []) {
+        // The UI's importer stores the service as an object, which Neo4j rejects.
+        const svc = typeof port.service === 'object' && port.service ? port.service : null;
         ports.push({
-          hostId:   host.id,
-          number:   port.port     || 0,
+          hostId: host.id,
+          number: port.port || 0,
           protocol: port.protocol || 'tcp',
-          state:    port.state    || '',
-          service:  port.service  || '',
-          version:  port.version  || '',
+          state: port.state || '',
+          service: (svc ? svc.name : port.service) || '',
+          version:
+            port.version || (svc ? [svc.product, svc.version].filter(Boolean).join(' ') : ''),
         });
       }
     }
@@ -141,12 +149,12 @@ function extractVulns(imports, hostsByIp) {
       const host = hostsByIp[vuln.host];
       if (!host) continue;
       vulns.push({
-        hostId:      host.id,
-        name:        vuln.name     || '',
-        cve:         (vuln.refs || []).find(r => r.startsWith('CVE-')) || '',
-        cvss:        vuln.cvss     || 0,
-        severity:    vuln.severity || '',
-        description: vuln.info     || '',
+        hostId: host.id,
+        name: vuln.name || '',
+        cve: (vuln.refs || []).find((r) => r.startsWith('CVE-')) || '',
+        cvss: vuln.cvss || 0,
+        severity: vuln.severity || '',
+        description: vuln.info || '',
       });
     }
   }
@@ -159,11 +167,11 @@ function extractCredentials(imports) {
     if (imp.importType !== 'metasploit' || !imp.parsed) continue;
     for (const cred of imp.parsed.credentials || []) {
       creds.push({
-        id:          cred.id          || crypto.randomUUID(),
-        username:    cred.username    || '',
-        secret:      cred.secret      || '',
-        credType:    cred.type        || 'unknown',
-        cracked:     cred.cracked     || false,
+        id: cred.id || crypto.randomUUID(),
+        username: cred.username || '',
+        secret: cred.secret || '',
+        credType: cred.type || 'unknown',
+        cracked: cred.cracked || false,
         servicePort: cred.servicePort || 0,
       });
     }
@@ -184,13 +192,13 @@ function normalizeUsername(raw) {
 }
 
 function extractUsers(snapshots, engagementId) {
-  const seen  = new Set();
+  const seen = new Set();
   const users = [];
 
   function add(username, domain, isAdmin) {
     if (!username) return;
     const norm = normalizeUsername(username);
-    const id   = makeUserId(engagementId, norm);
+    const id = makeUserId(engagementId, norm);
     if (seen.has(id)) return;
     seen.add(id);
     users.push({ id, username: norm, domain: domain ?? null, isAdmin: !!isAdmin });
@@ -199,23 +207,30 @@ function extractUsers(snapshots, engagementId) {
   for (const snap of snapshots) {
     if (!snap.parsed) continue;
     if (snap.commandType === 'netuser') {
-      if (snap.parsed.type === 'list')   snap.parsed.users.forEach(u => add(u.username, null, false));
+      if (snap.parsed.type === 'list')
+        snap.parsed.users.forEach((u) => add(u.username, null, false));
       if (snap.parsed.type === 'detail') add(snap.parsed.username, null, false);
     }
     if (snap.commandType === 'localadmins') {
-      snap.parsed.members.forEach(m => {
+      snap.parsed.members.forEach((m) => {
         const domain = m.isDomain ? m.name.split('\\')[0] : null;
         add(m.name, domain, true);
       });
     }
     if (snap.commandType === 'sessions') {
-      snap.parsed.sessions.forEach(s => { if (s.username) add(s.username, null, false); });
+      snap.parsed.sessions.forEach((s) => {
+        if (s.username) add(s.username, null, false);
+      });
     }
     if (snap.commandType === 'lastlog') {
-      snap.parsed.entries.forEach(e => { if (e.username && e.username !== 'reboot') add(e.username, null, false); });
+      snap.parsed.entries.forEach((e) => {
+        if (e.username && e.username !== 'reboot') add(e.username, null, false);
+      });
     }
     if (snap.commandType === 'passwd') {
-      snap.parsed.users.filter(u => u.isLoginShell).forEach(u => add(u.username, null, u.uid === 0));
+      snap.parsed.users
+        .filter((u) => u.isLoginShell)
+        .forEach((u) => add(u.username, null, u.uid === 0));
     }
     if (snap.commandType === 'whoami') {
       if (snap.parsed.username) add(snap.parsed.username, null, snap.parsed.isAdmin);
@@ -229,7 +244,10 @@ function extractLocalAdminLinks(snapshots, engagementId) {
   for (const snap of snapshots) {
     if (snap.commandType !== 'localadmins' || !snap.parsed) continue;
     for (const m of snap.parsed.members) {
-      links.push({ userId: makeUserId(engagementId, normalizeUsername(m.name)), hostId: snap.hostId });
+      links.push({
+        userId: makeUserId(engagementId, normalizeUsername(m.name)),
+        hostId: snap.hostId,
+      });
     }
   }
   return links;
@@ -242,13 +260,23 @@ function extractSessionLinks(snapshots, engagementId) {
     if (snap.commandType === 'sessions') {
       for (const s of snap.parsed.sessions) {
         if (!s.username || s.state?.toUpperCase() !== 'ACTIVE') continue;
-        links.push({ userId: makeUserId(engagementId, normalizeUsername(s.username)), hostId: snap.hostId, fromIp: null, timestamp: snap.timestamp });
+        links.push({
+          userId: makeUserId(engagementId, normalizeUsername(s.username)),
+          hostId: snap.hostId,
+          fromIp: null,
+          timestamp: snap.timestamp,
+        });
       }
     }
     if (snap.commandType === 'lastlog') {
       for (const e of snap.parsed.entries) {
         if (!e.username || e.username === 'reboot') continue;
-        links.push({ userId: makeUserId(engagementId, e.username), hostId: snap.hostId, fromIp: e.fromIp || null, timestamp: snap.timestamp });
+        links.push({
+          userId: makeUserId(engagementId, e.username),
+          hostId: snap.hostId,
+          fromIp: e.fromIp || null,
+          timestamp: snap.timestamp,
+        });
       }
     }
   }
@@ -260,7 +288,13 @@ function extractShares(snapshots) {
   for (const snap of snapshots) {
     if (snap.commandType !== 'netshare' || !snap.parsed) continue;
     for (const s of snap.parsed.shares) {
-      shares.push({ hostId: snap.hostId, name: s.name, path: s.path || '', remark: s.remark || '', isAdmin: s.isAdmin || false });
+      shares.push({
+        hostId: snap.hostId,
+        name: s.name,
+        path: s.path || '',
+        remark: s.remark || '',
+        isAdmin: s.isAdmin || false,
+      });
     }
   }
   return shares;
@@ -279,7 +313,7 @@ export async function afterDataSave(engagementId, data) {
 
 export async function afterSnapshotSave(engagementId, snapshots, hosts) {
   const ipToHostId = buildIpToHostId(hosts);
-  const pairs      = computeSubnetPairs(hosts, snapshots);
+  const pairs = computeSubnetPairs(hosts, snapshots);
   if (pairs.length) await syncSubnets(engagementId, pairs);
 
   const conns = extractConnections(snapshots, ipToHostId);
@@ -324,12 +358,12 @@ export async function syncEngagementFull(engagementId) {
     storeGet(`engagements/${engagementId}/imports.json`),
   ]);
 
-  const eng = (engagementsData || []).find(e => e.id === engagementId);
+  const eng = (engagementsData || []).find((e) => e.id === engagementId);
   if (eng) await graphSyncEngagement(eng);
 
   const hosts = data?.hosts || [];
-  const snaps = snapshots   || [];
-  const imps  = imports     || [];
+  const snaps = snapshots || [];
+  const imps = imports || [];
 
   await syncHosts(engagementId, hosts);
 
@@ -337,7 +371,7 @@ export async function syncEngagementFull(engagementId) {
   if (pairs.length) await syncSubnets(engagementId, pairs);
 
   const ipToHostId = buildIpToHostId(hosts);
-  const conns      = extractConnections(snaps, ipToHostId);
+  const conns = extractConnections(snaps, ipToHostId);
   if (conns.length) await syncConnections(conns);
 
   const procs = extractProcesses(snaps);

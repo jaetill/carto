@@ -8,12 +8,12 @@ behavior is unchanged; local mode is selected entirely by environment variables.
 
 ## What's swapped for local use
 
-| Concern | Cloud | Local (this dir) |
-|---|---|---|
-| Storage | S3 `jaetill-carto` | JSON files under `CARTO_DATA_DIR` |
-| Neo4j password | Secrets Manager `carto/secrets` | `NEO4J_PASSWORD` env var |
-| Auth | Cognito JWT at API Gateway | injected `carto-users` claim (127.0.0.1 only) |
-| Neo4j server | `neo4j+s://` (Aura) | Docker container on `localhost:7687` |
+| Concern        | Cloud                           | Local (this dir)                              |
+| -------------- | ------------------------------- | --------------------------------------------- |
+| Storage        | S3 `jaetill-carto`              | JSON files under `CARTO_DATA_DIR`             |
+| Neo4j password | Secrets Manager `carto/secrets` | `NEO4J_PASSWORD` env var                      |
+| Auth           | Cognito JWT at API Gateway      | injected `carto-users` claim (127.0.0.1 only) |
+| Neo4j server   | `neo4j+s://` (Aura)             | Docker container on `localhost:7687`          |
 
 `s3.mjs`, `graph.mjs`, and `feedback.mjs` each branch on an env var and fall
 back to the exact cloud path when it is absent — no fork, no build flag.
@@ -79,12 +79,19 @@ Adding a tool = one entry in `lib/detect.mjs`. Replacing how capture happens
 `lib/advisor.mjs` returns the next step. With `ANTHROPIC_API_KEY` set (add it to
 `lambda/local/.env.local`) it asks Claude, sending the new hosts/ports + a graph
 summary. Without a key it uses a built-in rule set (service → command) so it works
-offline today. Override the model with `CARTO_ADVISOR_MODEL` (default
+offline today.
+
+**With the key set, a console command that fails, or a scan carto can't read, also
+sends the command line and the last 2,000 characters of its output to Anthropic.**
+That can include passwords typed on the command line. Output of a command that
+worked is not sent. Leave the key unset for client work.
+
+Override the model with `CARTO_ADVISOR_MODEL` (default
 `claude-sonnet-5` — verify the current model string for your account).
 
 The graph DB is treated as one consumer: if Neo4j is down, capture and advice
 still work (data is saved), and the run is flagged `graph not updated`. Re-sync
-once Neo4j is back:  `curl -X POST http://127.0.0.1:8787/engagement/<id>/graph/sync`
+once Neo4j is back: `curl -X POST http://127.0.0.1:8787/engagement/<id>/graph/sync`
 
 ## Call carto from a chat (MCP server)
 
@@ -92,14 +99,14 @@ once Neo4j is back:  `curl -X POST http://127.0.0.1:8787/engagement/<id>/graph/s
 JSON-RPC server, same shape as the Windows PowerShell MCP. Once registered, an AI
 client can call carto as tools:
 
-| Tool | What it does |
-|---|---|
-| `carto_list_engagements` | List engagements |
-| `carto_hosts` | Hosts + open ports/services in an engagement |
-| `carto_graph` | Topology graph (JSON) |
-| `carto_feed_nmap` | Ingest Nmap XML → hosts/ports/graph |
-| `carto_advise` | Suggested next steps from current state |
-| `carto_resync` | Force a Neo4j resync |
+| Tool                     | What it does                                 |
+| ------------------------ | -------------------------------------------- |
+| `carto_list_engagements` | List engagements                             |
+| `carto_hosts`            | Hosts + open ports/services in an engagement |
+| `carto_graph`            | Topology graph (JSON)                        |
+| `carto_feed_nmap`        | Ingest Nmap XML → hosts/ports/graph          |
+| `carto_advise`           | Suggested next steps from current state      |
+| `carto_resync`           | Force a Neo4j resync                         |
 
 **Register it:** paste the `carto` block from `mcp-config-snippet.json` into the
 `mcpServers` object of `%APPDATA%\Claude\claude_desktop_config.json`, then restart

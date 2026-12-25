@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:standalone": "vite build --mode standalone",
-    "local:neo4j": "docker run -d --name carto-neo4j -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/carto-local-dev -v carto-neo4j-data:/data neo4j:5",
+    "local:neo4j": "docker run -d --name carto-neo4j -p 127.0.0.1:7474:7474 -p 127.0.0.1:7687:7687 -e NEO4J_AUTH=neo4j/carto-local-dev -v carto-neo4j-data:/data neo4j:5",
     "local:neo4j:stop": "docker rm -f carto-neo4j",
     "local:api": "node --env-file=lambda/local/.env.local lambda/local/server.mjs",
     "local:feed": "node lambda/local/feed.mjs",

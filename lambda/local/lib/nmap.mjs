@@ -37,6 +37,7 @@ export function parseNmapXml(xml) {
 
   const hosts = [];
   for (const h of arr(run.host)) {
+    if (h.status?.['@_state'] === 'down') continue; // `nmap -v` lists these too
     let ip = null;
     for (const ad of arr(h.address)) {
       const t = ad['@_addrtype'];

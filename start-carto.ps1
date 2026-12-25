@@ -37,6 +37,16 @@ if (-not $dockerUp) {
 }
 
 # 2) Neo4j container
+# Containers made by older versions were reachable from the whole network. Replace
+# such a container; the graph lives in the carto-neo4j-data volume and stays.
+if ($dockerUp) {
+  $bindings = docker inspect carto-neo4j --format '{{json .HostConfig.PortBindings}} {{json .Mounts}}' 2>$null
+  if ($bindings -and $bindings -notmatch '127\.0\.0\.1' -and $bindings -match 'carto-neo4j-data') {
+    Write-Host 'Recreating Neo4j so only this PC can reach it...' -ForegroundColor Yellow
+    docker stop carto-neo4j | Out-Null
+    docker rm carto-neo4j | Out-Null
+  }
+}
 if ($dockerUp -and -not (Test-Port 7687)) {
   Write-Host 'Starting Neo4j...' -ForegroundColor Yellow
   docker start carto-neo4j 2>$null | Out-Null

@@ -10,7 +10,9 @@
 import { API_BASE } from '../config.js';
 import { engagements, loadEngagements } from '../data/index.js';
 import { currentEngagementId } from '../nav.js';
+
 import { renderSidebar } from './renderEngagements.js';
+import { refreshOpenEngagement } from './renderEngagement.js';
 
 const RESULT_MARK = 'CARTO_RESULT';
 
@@ -28,7 +30,8 @@ export function initConsoleDock() {
 
   // ── header bar ──
   const header = document.createElement('div');
-  header.className = 'flex items-center gap-2 px-3 py-1.5 bg-slate-100 border-b border-slate-200 text-xs flex-shrink-0';
+  header.className =
+    'flex items-center gap-2 px-3 py-1.5 bg-slate-100 border-b border-slate-200 text-xs flex-shrink-0';
 
   const title = document.createElement('span');
   title.className = 'font-semibold text-slate-600';
@@ -48,7 +51,10 @@ export function initConsoleDock() {
   clearBtn.className = 'text-slate-400 hover:text-slate-700 px-1';
   clearBtn.textContent = 'clear';
   clearBtn.title = 'Clear output';
-  clearBtn.onclick = () => { outEl.textContent = ''; adviceEl.hidden = true; };
+  clearBtn.onclick = () => {
+    outEl.textContent = '';
+    adviceEl.hidden = true;
+  };
   header.appendChild(clearBtn);
 
   const hideBtn = document.createElement('button');
@@ -62,8 +68,10 @@ export function initConsoleDock() {
 
   // ── output pane ──
   outEl = document.createElement('pre');
-  outEl.className = 'flex-1 min-h-0 overflow-auto bg-slate-900 text-slate-100 text-xs font-mono p-3 whitespace-pre-wrap';
-  outEl.textContent = 'Ready. Type a command below — e.g.  nmap -sV -p- 192.168.1.194 -oX scan.xml\n';
+  outEl.className =
+    'flex-1 min-h-0 overflow-auto bg-slate-900 text-slate-100 text-xs font-mono p-3 whitespace-pre-wrap';
+  outEl.textContent =
+    'Ready. Type a command below — e.g.  nmap -sV -p- 192.168.1.194 -oX scan.xml\n';
   dockEl.appendChild(outEl);
 
   // ── advice panel ──
@@ -84,7 +92,8 @@ export function initConsoleDock() {
   runBtn = document.createElement('button');
   runBtn.type = 'submit';
   runBtn.textContent = 'Run';
-  runBtn.className = 'px-4 py-1.5 bg-slate-800 text-white text-xs rounded hover:bg-slate-700 disabled:opacity-50';
+  runBtn.className =
+    'px-4 py-1.5 bg-slate-800 text-white text-xs rounded hover:bg-slate-700 disabled:opacity-50';
   form.appendChild(inputEl);
   form.appendChild(runBtn);
   form.addEventListener('submit', onSubmit);
@@ -92,7 +101,10 @@ export function initConsoleDock() {
 
   // Ctrl+` toggles the dock, like an IDE terminal.
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggleConsole(); }
+    if (e.ctrlKey && e.key === '`') {
+      e.preventDefault();
+      toggleConsole();
+    }
   });
 }
 
@@ -102,7 +114,11 @@ export function toggleConsole(show) {
   if (!dockEl) return;
   const willShow = show === undefined ? dockEl.hidden : show;
   dockEl.hidden = !willShow;
-  if (willShow) { refreshEngagements(); inputEl.focus(); outEl.scrollTop = outEl.scrollHeight; }
+  if (willShow) {
+    refreshEngagements();
+    inputEl.focus();
+    outEl.scrollTop = outEl.scrollHeight;
+  }
 }
 
 // Paste a command into the console input (opening the dock) — used by the
@@ -110,7 +126,10 @@ export function toggleConsole(show) {
 export function pasteToConsole(cmd) {
   if (!built) initConsoleDock();
   toggleConsole(true);
-  if (inputEl) { inputEl.value = cmd; inputEl.focus(); }
+  if (inputEl) {
+    inputEl.value = cmd;
+    inputEl.focus();
+  }
 }
 
 function refreshEngagements() {
@@ -133,7 +152,10 @@ async function onSubmit(e) {
   runBtn.disabled = true;
   inputEl.disabled = true;
   let ticks = 0;
-  const runTimer = setInterval(() => { ticks += 1; runBtn.textContent = `Running ${ticks}s`; }, 1000);
+  const runTimer = setInterval(() => {
+    ticks += 1;
+    runBtn.textContent = `Running ${ticks}s`;
+  }, 1000);
   adviceEl.hidden = true;
   adviceEl.innerHTML = '';
   outEl.textContent += `\n$ ${cmd}\n`;
@@ -169,7 +191,13 @@ async function onSubmit(e) {
       }
       if (sawMark) {
         const s = buf.indexOf('{'); // tolerate any stray bytes before the JSON
-        if (s >= 0) { try { showResult(JSON.parse(buf.slice(s))); } catch { /* partial */ } }
+        if (s >= 0) {
+          try {
+            showResult(JSON.parse(buf.slice(s)));
+          } catch {
+            /* partial */
+          }
+        }
       }
     }
   } catch (err) {
@@ -184,7 +212,19 @@ async function onSubmit(e) {
     inputEl.focus();
     outEl.scrollTop = outEl.scrollHeight;
     // A scan may have created/updated an engagement — refresh sidebar + selector.
-    try { await loadEngagements(); renderSidebar(); refreshEngagements(); } catch { /* ignore */ }
+    try {
+      await loadEngagements();
+      renderSidebar();
+      refreshEngagements();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await refreshOpenEngagement();
+    } catch {
+      outEl.textContent +=
+        '\n[carto] Could not reload this engagement. Reopen it before editing.\n';
+    }
     // Re-render the suggestion cards so they reflect the new scan data.
     import('./renderSuggestions.js').then((m) => m.refreshSuggestions()).catch(() => {});
   }
@@ -193,10 +233,12 @@ async function onSubmit(e) {
 function showResult(payload) {
   const r = payload.result;
   if (r && r.ingested) {
-    const ports = r.summary && r.summary.totalPorts != null ? `, ${r.summary.totalPorts} ports` : '';
+    const ports =
+      r.summary && r.summary.totalPorts != null ? `, ${r.summary.totalPorts} ports` : '';
     let html = '<div class="px-3 py-2">';
     html += `<div class="text-xs font-semibold text-emerald-700">${esc(r.tool)}: ${r.added} new, ${r.updated} updated${ports} → ${esc(r.engagement)}</div>`;
-    if (r.graphWarning) html += `<div class="text-xs text-amber-600 mt-1">! ${esc(r.graphWarning)}</div>`;
+    if (r.graphWarning)
+      html += `<div class="text-xs text-amber-600 mt-1">! ${esc(r.graphWarning)}</div>`;
     if (payload.advice && payload.advice.text) {
       html += `<div class="mt-1 text-xs text-slate-500">next step (${esc(payload.advice.source)})</div>`;
       html += `<div class="mt-1 text-sm text-slate-800 whitespace-pre-wrap font-mono">${esc(payload.advice.text)}</div>`;
@@ -221,5 +263,5 @@ function showResult(payload) {
 }
 
 function esc(s) {
-  return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 }

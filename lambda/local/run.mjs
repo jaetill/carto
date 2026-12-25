@@ -12,9 +12,9 @@
 // and we swap how capture happens, not what happens after.
 
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { ingest } from './lib/ingest.mjs';
 import { advise } from './lib/advisor.mjs';
+import { readFreshFile } from './lib/scan-file.mjs';
 
 // ── args ──────────────────────────────────────────────────
 
@@ -23,11 +23,15 @@ function parseArgs(argv) {
   let i = 2;
   for (; i < argv.length; i++) {
     const v = argv[i];
-    if (v === '--') { i++; break; }
-    else if (v === '-e' || v === '--engagement') a.engagement = argv[++i];
+    if (v === '--') {
+      i++;
+      break;
+    } else if (v === '-e' || v === '--engagement') a.engagement = argv[++i];
     else if (v === '-n' || v === '--name') a.name = argv[++i];
-    else if (v === '-h' || v === '--help') { a.help = true; return a; }
-    else break; // first non-flag → start of the command
+    else if (v === '-h' || v === '--help') {
+      a.help = true;
+      return a;
+    } else break; // first non-flag → start of the command
   }
   a.cmd = argv.slice(i);
   return a;
@@ -60,7 +64,10 @@ function outputXmlFile(cmd) {
 
 // ── pretty output ─────────────────────────────────────────
 
-const DIM = '\x1b[2m', BOLD = '\x1b[1m', CYAN = '\x1b[36m', RESET = '\x1b[0m';
+const DIM = '\x1b[2m',
+  BOLD = '\x1b[1m',
+  CYAN = '\x1b[36m',
+  RESET = '\x1b[0m';
 
 function banner(result, advice) {
   const s = result.summary || {};
@@ -89,15 +96,22 @@ async function main() {
   }
 
   const commandLine = args.cmd.join(' ');
+  const startedAt = Date.now();
   const child = spawn(commandLine, { shell: true, stdio: ['inherit', 'pipe', 'pipe'] });
 
   let stdout = '';
-  child.stdout.on('data', (c) => { stdout += c; process.stdout.write(c); }); // tee
+  child.stdout.on('data', (c) => {
+    stdout += c;
+    process.stdout.write(c);
+  }); // tee
   child.stderr.on('data', (c) => process.stderr.write(c));
 
   const exitCode = await new Promise((resolve) => {
     child.on('close', resolve);
-    child.on('error', (e) => { process.stderr.write(`\n[carto run] failed to start: ${e.message}\n`); resolve(-1); });
+    child.on('error', (e) => {
+      process.stderr.write(`\n[carto run] failed to start: ${e.message}\n`);
+      resolve(-1);
+    });
   });
 
   // Resolve the parseable text: an -oX file if one was written, else stdout.
@@ -105,8 +119,11 @@ async function main() {
   let text = stdout;
   let sourceFile;
   if (xmlFile) {
-    try { text = await readFile(xmlFile, 'utf8'); sourceFile = xmlFile; }
-    catch { /* file not written (scan failed?) — fall back to stdout */ }
+    const xml = await readFreshFile(xmlFile, startedAt);
+    if (xml !== null) {
+      text = xml;
+      sourceFile = xmlFile;
+    }
   }
 
   let result;
