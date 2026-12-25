@@ -11,7 +11,7 @@ vi.mock('../lambda/graph.mjs', () => ({
 
 import { syncPorts } from '../lambda/graph.mjs';
 import { ingest } from '../lambda/local/lib/ingest.mjs';
-import { readFreshFile } from '../lambda/local/lib/scan-file.mjs';
+import { outputXmlFile, readFreshFile } from '../lambda/local/lib/scan-file.mjs';
 import { afterImportSave } from '../lambda/sync.mjs';
 
 const host = (ip, state) =>
@@ -68,6 +68,15 @@ describe('readFreshFile', () => {
     const anHourAgo = new Date(startedAt - 3_600_000);
     await utimes(file, anHourAgo, anHourAgo);
     expect(await readFreshFile(file, startedAt)).toBeNull();
+  });
+});
+
+describe('outputXmlFile', () => {
+  it('finds the file name, quoted or not, and treats - as none', () => {
+    expect(outputXmlFile('nmap 10.0.0.5 -oX scan.xml')).toBe('scan.xml');
+    expect(outputXmlFile('nmap -oX "C:/my scans/a.xml" 10.0.0.5')).toBe('C:/my scans/a.xml');
+    expect(outputXmlFile('nmap -oX - 10.0.0.5')).toBeNull();
+    expect(outputXmlFile('whoami')).toBeNull();
   });
 });
 

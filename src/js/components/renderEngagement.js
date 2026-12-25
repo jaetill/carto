@@ -1,5 +1,6 @@
 import {
   engagements,
+  loadEngagements,
   loadEngagementData,
   saveEngagementData,
   loadSnapshots,
@@ -31,8 +32,7 @@ import { renderCredentialsTab } from './renderCredentials.js';
 let refreshOpen = null;
 
 /**
- * Picks up what a scan saved behind the page's back. The page saves its whole
- * copy of the data, so without this the next click would erase the new hosts.
+ * Shows what a scan saved behind the page's back.
  */
 export async function refreshOpenEngagement() {
   await refreshOpen?.();
@@ -40,7 +40,10 @@ export async function refreshOpenEngagement() {
 
 window.addEventListener('focus', () => {
   // Scans run from a terminal end while this page is in the background.
-  refreshOpenEngagement().catch(() => {});
+  loadEngagements()
+    .then(renderSidebar)
+    .then(refreshOpenEngagement)
+    .catch(() => {});
 });
 
 export async function renderEngagement(engagementId) {
@@ -68,16 +71,17 @@ export async function renderEngagement(engagementId) {
   render();
 
   refreshOpen = async () => {
-    const [newData, newImports] = await Promise.all([
-      loadEngagementData(engagementId),
-      loadImports(engagementId),
-    ]);
-    if (JSON.stringify([newData, newImports]) === JSON.stringify([data, imports])) return;
+    const before = JSON.stringify([data, imports]);
+    // One at a time, each applied as soon as it arrives: a save compares against
+    // the last load, so the page must never lag behind it.
+    const newImports = await loadImports(engagementId);
+    imports.splice(0, imports.length, ...newImports);
+    const newData = await loadEngagementData(engagementId);
     // Open host and credential views hold these same objects: update them in place.
     const known = new Map(data.hosts.map((h) => [h.id, h]));
     newData.hosts = newData.hosts.map((h) => Object.assign(known.get(h.id) || {}, h));
     Object.assign(data, newData);
-    imports.splice(0, imports.length, ...newImports);
+    if (JSON.stringify([data, imports]) === before) return;
 
     const showing = document.getElementById('engagement-tabs');
     const typing = [...container.querySelectorAll('input, textarea')].some(

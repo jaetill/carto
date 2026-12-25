@@ -78,3 +78,28 @@ test('hosts found by a console scan survive the next save', async ({ page }) => 
   expect(saved.hosts.map((h) => h.ip)).toEqual(['10.0.0.5', '10.0.0.6']);
   expect(problems).toEqual([]);
 });
+
+test('a save made while the scan is still finishing keeps its hosts, and imported text cannot run', async ({
+  page,
+}) => {
+  const attack = '<img src=x onerror="document.title=`hacked`">';
+  const old = { id: 'h1', ip: '10.0.0.5', hostname: attack, os: attack, status: 'observed' };
+  const found = { ...old, id: 'h2', ip: '10.0.0.6' };
+  let saved = { hosts: [old], notes: [{ id: 'n1', text: 'x', timestamp: 1 }], credentials: [] };
+  await setUp(page, (url, request) => {
+    if (url.pathname === '/engagement/e1/data') {
+      if (request.method() === 'POST') saved = request.postDataJSON();
+      return saved;
+    }
+    return backend(url);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Test Engagement/ }).click();
+  await expect(page.locator('#app-content').getByText('10.0.0.5').first()).toBeVisible();
+  saved = { ...saved, hosts: [old, found] };
+
+  await page.locator('#app-content').getByRole('button', { name: '×' }).first().click();
+  await expect.poll(() => saved.notes.length).toBe(0);
+  expect(saved.hosts.map((h) => h.ip)).toEqual(['10.0.0.5', '10.0.0.6']);
+  await expect(page).toHaveTitle('Carto');
+});

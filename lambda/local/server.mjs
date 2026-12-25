@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { handler } from '../index.mjs';
 import { ingest } from './lib/ingest.mjs';
 import { advise, adviseError } from './lib/advisor.mjs';
-import { readFreshFile } from './lib/scan-file.mjs';
+import { outputXmlFile, readFreshFile } from './lib/scan-file.mjs';
 import { requestAllowed } from './lib/request-guard.mjs';
 import { storeGet, storePut } from '../store.mjs';
 
@@ -36,6 +36,7 @@ const CORS = {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
+    req.setEncoding('utf8'); // or a character split between two chunks is lost
     req.on('data', (c) => {
       data += c;
       if (data.length > 25e6) req.destroy();
@@ -51,12 +52,6 @@ function readBody(req) {
 // because this server binds to 127.0.0.1 (single user). Guardrails:
 //   • loopback bind (never expose this server on a LAN),
 //   • requestAllowed() rejects other web sites before any route runs.
-
-// Pull an `-oX <file>` target (not '-') out of a command, if present.
-function execOutputXmlFile(cmd) {
-  const m = cmd.match(/-oX\s+(\S+)/);
-  return m && m[1] !== '-' ? m[1] : null;
-}
 
 const RESULT_MARK = 'CARTO_RESULT';
 
@@ -108,7 +103,7 @@ async function handleExec(req, res) {
   });
 
   // Parse an -oX file if one was written, else the captured stdout.
-  const xmlFile = execOutputXmlFile(cmd);
+  const xmlFile = outputXmlFile(cmd);
   let text = stdout,
     sourceFile;
   if (xmlFile) {

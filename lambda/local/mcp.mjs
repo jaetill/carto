@@ -31,17 +31,30 @@ const DEFAULT_ENG = process.env.CARTO_ENGAGEMENT || 'home';
 const log = (...a) => process.stderr.write(`[carto-mcp] ${a.join(' ')}\n`);
 
 // Reconstruct hosts-with-ports from the engagement's nmap imports (data.json
-// stores hosts without ports; the ports live in imports + Neo4j). Latest wins.
+// stores hosts without ports; the ports live in imports + Neo4j). Latest wins
+// for each port, so a scan of one port doesn't hide the others.
 async function hostsWithPorts(engId) {
   const imports = (await api.getImports(engId)) || [];
   const byIp = new Map();
   for (const imp of imports) {
     if (imp.importType !== 'nmap' || !imp.parsed) continue;
     for (const h of imp.parsed.hosts || []) {
-      byIp.set(h.ip, { ip: h.ip, hostname: h.hostname, os: h.os, osFamily: h.osFamily, ports: h.ports || [] });
+      const prev = byIp.get(h.ip) || { ports: new Map() };
+      for (const p of h.ports || []) {
+        // The UI's importer stores the service and OS as objects.
+        const service = p.service?.name ?? p.service ?? '';
+        prev.ports.set(`${p.protocol}/${p.port}`, { ...p, service });
+      }
+      byIp.set(h.ip, {
+        ip: h.ip,
+        hostname: h.hostname || h.hostnames?.[0]?.name || prev.hostname || '',
+        os: h.os?.name ?? (h.os || prev.os || ''),
+        osFamily: h.osFamily || prev.osFamily,
+        ports: prev.ports,
+      });
     }
   }
-  return [...byIp.values()];
+  return [...byIp.values()].map((h) => ({ ...h, ports: [...h.ports.values()] }));
 }
 
 // ── tool implementations ──────────────────────────────────
@@ -61,7 +74,9 @@ const TOOLS = {
     description: 'List hosts in an engagement with their open ports/services.',
     inputSchema: {
       type: 'object',
-      properties: { engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` } },
+      properties: {
+        engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` },
+      },
     },
     async run({ engagement = DEFAULT_ENG }) {
       const hosts = await hostsWithPorts(engagement);
@@ -82,7 +97,9 @@ const TOOLS = {
     description: 'Get the topology graph (hosts, connections, subnets) for an engagement, as JSON.',
     inputSchema: {
       type: 'object',
-      properties: { engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` } },
+      properties: {
+        engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` },
+      },
     },
     async run({ engagement = DEFAULT_ENG }) {
       const g = await api.getGraph(engagement);
@@ -92,7 +109,8 @@ const TOOLS = {
   },
 
   carto_feed_nmap: {
-    description: 'Ingest Nmap XML (from `nmap -oX -`) into an engagement: adds hosts/ports and updates the graph.',
+    description:
+      'Ingest Nmap XML (from `nmap -oX -`) into an engagement: adds hosts/ports and updates the graph.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,7 +121,12 @@ const TOOLS = {
       required: ['xml'],
     },
     async run({ xml, engagement = DEFAULT_ENG, name }) {
-      const r = await ingest({ command: 'mcp feed_nmap', text: xml, engagement, engagementName: name });
+      const r = await ingest({
+        command: 'mcp feed_nmap',
+        text: xml,
+        engagement,
+        engagementName: name,
+      });
       if (!r.ingested) return `Not ingested: ${r.reason}`;
       const s = r.summary || {};
       let out = `Ingested into "${r.engagement}": ${r.added} new, ${r.updated} updated, ${s.totalPorts ?? 0} ports.`;
@@ -113,10 +136,12 @@ const TOOLS = {
   },
 
   carto_advise: {
-    description: "Get suggested next steps for an engagement, based on its current hosts/ports.",
+    description: 'Get suggested next steps for an engagement, based on its current hosts/ports.',
     inputSchema: {
       type: 'object',
-      properties: { engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` } },
+      properties: {
+        engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` },
+      },
     },
     async run({ engagement = DEFAULT_ENG }) {
       const hosts = await hostsWithPorts(engagement);
@@ -133,7 +158,9 @@ const TOOLS = {
     description: 'Force a full Neo4j resync for an engagement (use after the graph DB was down).',
     inputSchema: {
       type: 'object',
-      properties: { engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` } },
+      properties: {
+        engagement: { type: 'string', description: `Engagement id (default: ${DEFAULT_ENG})` },
+      },
     },
     async run({ engagement = DEFAULT_ENG }) {
       await api.sync(engagement);
@@ -193,7 +220,10 @@ async function handle(msg) {
         return result(id, { content: [{ type: 'text', text: String(text) }] });
       } catch (e) {
         // Tool errors are reported in-band so the model can see and react.
-        return result(id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true });
+        return result(id, {
+          content: [{ type: 'text', text: `Error: ${e.message}` }],
+          isError: true,
+        });
       }
     }
 
@@ -210,7 +240,11 @@ rl.on('line', (line) => {
   const s = line.trim();
   if (!s) return;
   let msg;
-  try { msg = JSON.parse(s); } catch { return log('bad JSON:', s.slice(0, 80)); }
+  try {
+    msg = JSON.parse(s);
+  } catch {
+    return log('bad JSON:', s.slice(0, 80));
+  }
   queue = queue
     .then(() => handle(msg))
     .catch((e) => {

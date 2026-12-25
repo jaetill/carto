@@ -15,3 +15,10 @@ export async function readFreshFile(path, startedAt) {
     return null;
   }
 }
+
+/** The `-oX <file>` target of a command line, or null (`-` means stdout). */
+export function outputXmlFile(command) {
+  const m = command.match(/-oX\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
+  const file = m && (m[1] || m[2] || m[3]);
+  return file && file !== '-' ? file : null;
+}
