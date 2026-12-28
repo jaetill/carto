@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   release:
-    uses: jaetill/agentic-dev-environment/.github/workflows/release.yml@91f01e8b45046d6a8b0cc7fd2370d4fe15e073d4 # main
+    uses: jaetill/agentic-dev-environment/.github/workflows/release.yml@c9480001d822feb8a8eaf7e3f5d4b0f6df68a9b5 # main
     with:
       release-type: node
     secrets: inherit
