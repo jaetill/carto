@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@sentry/aws-serverless": "^9.0.0",
+    "@sentry/aws-serverless": "^11.29.0",
     "fast-xml-parser": "^5.12.2",
     "neo4j-driver": "^5.28.1"
   }
